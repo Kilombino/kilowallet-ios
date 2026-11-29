@@ -796,6 +796,36 @@ class WalletModel(private val platform: AppPlatform) {
     }
     private fun chainPin(s: UiState): String? = if (useRpc() && s.zpub != null) null else s.pinned
 
+    /**
+     * What is at an Electrum server [host]:[port] (Android 1.6.6): its software and height, checked to
+     * follow BLAKE2b (164-byte headers), or why it failed. A certificate pinned before for it still counts.
+     */
+    suspend fun testElectrum(host: String, port: Int): Result<String> = withContext(Dispatchers.Default) {
+        runCatching {
+            val ep = NodeEndpoint(host, port, true)
+            val c = com.kilombino.kilowallet.core.chain.ElectrumClient(ep, prefs.get(pinKey(ep)), platform.transports)
+            try {
+                c.connect()
+                val h = c.blockHeight()
+                if (c.tipHeaderHex().length != 328) throw IllegalStateException("not on BLAKE2b")
+                "${c.serverVersion ?: "Electrum"} · block $h · BLAKE2b ✓"
+            } finally { runCatching { c.close() } }
+        }
+    }
+
+    /** "Your node" as an Electrum server: RPC reading off, the server saved, rescanned. */
+    fun useElectrumNode(host: String, port: Int) { prefs.put(K_RPC_ON, null); setServer(host, port) }
+
+    /** "Your node" by RPC: [c] first (others kept after it), reading by RPC on. */
+    fun useRpcNode(c: RpcConn) {
+        rpcCache = listOf(c) + rpcConns().filter { it.url != c.url }
+        platform.secretPut(K_RPC, RpcConn.listToJson(rpcCache!!))
+        setUseRpc(true)
+    }
+
+    /** Back to the default server: RPC reading off (its connections kept), no Electrum server of one's own. */
+    fun removeOwnNode() { prefs.put(K_RPC_ON, null); setServer("", null) }
+
     fun setServer(host: String, port: Int?) {
         val e = if (host.isBlank() || port == null) NodeEndpoint.DEFAULT
                 else NodeEndpoint(host.trim(), port, !(host.trim() == NodeEndpoint.DEFAULT.host && port == NodeEndpoint.DEFAULT.port))

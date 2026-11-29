@@ -52,7 +52,33 @@ sealed interface ScanEvent {
  * with real proof of work (true), failed (false), or was not checked (null).
  */
 data class TxConf(val txid: String, val confirmations: Int, val pending: Boolean, val amount: Long? = null,
-                  val spv: Boolean? = null, val height: Int = 0)
+                  val spv: Boolean? = null, val height: Int = 0,
+                  /** The miners' fee, known when every input is this wallet's (null: a foreign input, a coinbase). */
+                  val fee: Long? = null) {
+    /**
+     * For a send: what went to the recipient(s), the fee left out ([amount] is what the wallet
+     * lost, fee included). Null when it is not a send or the fee is unknown.
+     */
+    val sent: Long? get() {
+        val a = amount ?: return null
+        val f = fee ?: return null
+        return if (a < 0) (-a - f).coerceAtLeast(0) else null
+    }
+}
+
+/**
+ * A movement's amount line (Android 1.6.6): "+12 000 sats" received; "−50 000 sats · fee 210" sent,
+ * the recipient's amount with the fee apart; "−210 sats · fee only (to your own addresses)" when only
+ * the fee left; "−50 210 sats · fee incl." when the fee is not known. [fmt] formats a positive amount.
+ */
+fun movementAmount(t: TxConf, fmt: (Long) -> String): String? {
+    val a = t.amount ?: return null
+    if (a >= 0) return "+" + fmt(a) + " sats"
+    val sent = t.sent ?: return "−" + fmt(-a) + " sats · fee incl."
+    val fee = t.fee ?: 0
+    return if (sent == 0L) "−" + fmt(fee) + " sats · fee only (to your own addresses)"
+    else "−" + fmt(sent) + " sats · fee " + fmt(fee)
+}
 
 /** A spendable output tagged with the derivation that unlocks it. */
 data class SpendableUtxo(
@@ -165,10 +191,10 @@ class Scanner(
     private fun confirmations(client: ElectrumClient, txHeights: Map<String, Int>, rows: List<AddressRow>, tip: Int): List<TxConf> {
         val amounts = netAmounts(client, txHeights.keys, rows.map { it.scriptHash }.toSet())
         return txHeights.map { (id, h) ->
-            val a = amounts[id]
+            val a = amounts[id]?.first
             TxConf(id, if (h <= 0) 0 else tip - h + 1, pending = h <= 0, amount = a,
                 spv = if (h > 0 && a != null && a > 0 && tip - h < SPV_WINDOW) spvCheck(client, id, h) else null,
-                height = h)
+                height = h, fee = amounts[id]?.second)
         }.sortedWith(compareBy({ !it.pending }, { it.confirmations }))
     }
 
@@ -205,16 +231,22 @@ class Scanner(
         return CachedAddress(status, client.history(scriptHash), client.balance(scriptHash)).also { statusCache[key] = it }
     }
 
-    /** What each transaction did to the wallet: outputs to our scripts minus our outputs it spends. */
-    private fun netAmounts(client: ElectrumClient, txids: Collection<String>, ours: Set<String>): Map<String, Long> {
+    /**
+     * What each transaction did to the wallet (outputs to our scripts minus our outputs it spends)
+     * and, when every input spends a coin of ours (its transaction already among these), its fee.
+     */
+    private fun netAmounts(client: ElectrumClient, txids: Collection<String>, ours: Set<String>): Map<String, Pair<Long, Long?>> {
         val txs = txids.mapNotNull { id ->
             txCache[id]?.let { id to it }
                 ?: runCatching { TxParse.parse(client.transaction(id)) }.getOrNull()?.also { txCache[id] = it }?.let { id to it }
         }.toMap()
         fun mine(o: TxParse.Out?) = o != null && Address.electrumScriptHash(o.scriptPubKey) in ours
         return txs.mapValues { (_, tx) ->
-            tx.outputs.filter { mine(it) }.sumOf { it.value } -
-                tx.inputs.sumOf { i -> txs[i.txid]?.outputs?.getOrNull(i.vout)?.takeIf { mine(it) }?.value ?: 0L }
+            val prev = tx.inputs.map { i -> txs[i.txid]?.outputs?.getOrNull(i.vout)?.takeIf { mine(it) } }
+            val net = tx.outputs.filter { mine(it) }.sumOf { it.value } - prev.sumOf { it?.value ?: 0L }
+            val fee = if (tx.inputs.isNotEmpty() && prev.all { it != null })
+                (prev.sumOf { it!!.value } - tx.outputs.sumOf { it.value }).takeIf { it >= 0 } else null
+            net to fee
         }
     }
 

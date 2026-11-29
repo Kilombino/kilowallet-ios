@@ -443,6 +443,12 @@ class NodeRpcBackend(private val node: RpcNode, private val transports: Transpor
             val info = b.call(c, "getblockchaininfo").jsonObject
             val dep = b.call(c, "getdeploymentinfo").jsonObject
             val v = (b.call(c, "getnetworkinfo").jsonObject["subversion"]?.jsonPrimitive?.contentOrNull ?: "").trim('/')
+            // The watch-only wallet needs the node's wallet feature: a node started with disablewallet
+            // answers "Method not found" here. Said now, not at the first scan (Android 1.6.6).
+            runCatching { b.call(c, "listwallets") }.onFailure {
+                if (it.message?.contains("method not found", true) == true)
+                    throw NodeException("The node's wallet is disabled (disablewallet): Method not found for listwallets.")
+            }
             return "$v · block ${b.int(info["blocks"])}" + if (isBlake(dep)) " · BLAKE2b ✓" else " · NOT on BLAKE2b"
         }
 

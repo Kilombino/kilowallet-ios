@@ -53,6 +53,7 @@ import com.kilombino.kilowallet.core.market.paymentRequest
 import com.kilombino.kilowallet.core.chain.Chain
 import com.kilombino.kilowallet.core.market.Fiat
 import com.kilombino.kilowallet.core.wallet.TxConf
+import com.kilombino.kilowallet.core.wallet.movementAmount
 import com.kilombino.kilowallet.core.wallet.formatBtc
 import com.kilombino.kilowallet.core.wallet.formatSats
 import kotlinx.coroutines.delay
@@ -282,7 +283,8 @@ private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, c
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val a = tx.amount
-            Text(if (hidden) MASK else if (a == null) "? sats" else (if (a > 0) "+" else "") + formatSats(a) + " sats",
+            // A send: what went to the recipient with the fee apart (the total alone looked as if all of it was sent).
+            Text(if (hidden) MASK else movementAmount(tx) { formatSats(it) } ?: "? sats",
                 style = MaterialTheme.typography.bodyLarge, color = if (a != null && a > 0) Good else TextMain)
             Text(shortTxid(tx.txid), style = MaterialTheme.typography.bodySmall, color = TextFaint)
             immature?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Warn) }

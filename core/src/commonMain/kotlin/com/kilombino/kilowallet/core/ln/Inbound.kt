@@ -41,6 +41,35 @@ object Inbound {
     data class Quote(val id: String, val invoice: String, val fee: Long, val sats: Long, val expires: Long)
     data class Order(val status: String, val fundingTxid: String?, val reason: String?)
 
+    /**
+     * The service's signed request, v2 (lsp guards.js v2Message):
+     * `kilowallet-lsp:v2:<pubkey>:<sats>:<ts>:<public 0|1>:<payment>:<sha256(refundAddress) hex | ->`.
+     * [refundAddress] only counts for an on-chain payment, exactly as sent in the request.
+     */
+    fun v2Message(pubkey: String, sats: Long, ts: Long, public: Boolean = false, payment: String = "lightning",
+                  refundAddress: String? = null): String {
+        val refund = if (payment == "onchain" && !refundAddress.isNullOrEmpty())
+            com.kilombino.kilowallet.core.crypto.Hashes.sha256(refundAddress.encodeToByteArray())
+                .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') } else "-"
+        return "kilowallet-lsp:v2:$pubkey:$sats:$ts:${if (public) 1 else 0}:$payment:$refund"
+    }
+
+    /** What an order's status means for the app: still going, or one of its ends. */
+    enum class Phase { IN_PROGRESS, OPENED, FAILED, EXPIRED, OPERATOR }
+
+    /**
+     * [status] as the service reports it. `needs_operator`: something unusual stopped it and the
+     * operator looks at it by hand (the payment is held, not lost); it is not "in progress" any
+     * more, so the app stops following it and says so. Unknown statuses count as in progress.
+     */
+    fun phase(status: String): Phase = when (status) {
+        "opening", "open" -> Phase.OPENED
+        "failed" -> Phase.FAILED
+        "expired" -> Phase.EXPIRED
+        "needs_operator" -> Phase.OPERATOR
+        else -> Phase.IN_PROGRESS
+    }
+
     private fun http(method: String, path: String, body: JsonObject? = null): JsonObject {
         val (code, text) = Lnd.host.http(method, API + path, body?.toString())
         val o = runCatching { Json.parseToJsonElement(text.ifBlank { "{}" }) as JsonObject }.getOrDefault(JsonObject(emptyMap()))
@@ -59,9 +88,12 @@ object Inbound {
     /** Asks for a channel of [sats]; the node signs the request. Connect to Kilombino's node first. */
     suspend fun quote(ourPubkey: String, sats: Long): Quote {
         val ts = Lnd.host.nowSeconds()
-        val sig = Lnd.signMessage("kilowallet-lsp:v1:$ourPubkey:$sats:$ts")
+        // v2: the signature also covers the options, which stay what Kilowallet always asked
+        // for: a private channel, the fee paid over Lightning (no refund address).
+        val sig = Lnd.signMessage(v2Message(ourPubkey, sats, ts))
         val o = http("POST", "/quote", buildJsonObject {
-            put("pubkey", ourPubkey); put("sats", sats); put("ts", ts); put("signature", sig)
+            put("pubkey", ourPubkey); put("sats", sats); put("ts", ts)
+            put("public", false); put("payment", "lightning"); put("signature", sig)
         })
         return Quote(o.str("id"), o.str("invoice"), o.num("fee"), o.num("sats"), o.num("expires"))
     }

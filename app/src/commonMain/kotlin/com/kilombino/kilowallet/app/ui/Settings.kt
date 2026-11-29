@@ -71,6 +71,8 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
         // In Android 1.4.4's order: one panel of settings, then the recovery words at the very end.
         Panel {
             SectionLabel("settings")
+            // First of all, where BTC is read from: one field for the node's address (Android 1.6.6).
+            YourNodePanel(model, state, platform)
             Text("Language", style = MaterialTheme.typography.bodyMedium, color = TextMain)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Automatic", I18n.choice.value == I18n.AUTO) { I18n.set(I18n.AUTO) }

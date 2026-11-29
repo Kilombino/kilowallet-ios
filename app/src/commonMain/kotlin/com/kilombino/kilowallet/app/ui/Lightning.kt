@@ -683,16 +683,21 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var orderId by remember { mutableStateOf<String?>(null) }
+    // An order the service stopped for the operator to check (needs_operator): its id and reason.
+    var review by remember { mutableStateOf<Pair<String, String?>?>(null) }
     val canPay = s.channels.any { it.active && it.local > 0 }
     LaunchedEffect(orderId) {
         val id = orderId ?: return@LaunchedEffect
         while (true) {
             delay(4_000)
             val o = runCatching { withContext(ioDispatcher) { Inbound.order(id) } }.getOrNull() ?: continue
-            when (o.status) {
-                "opening", "open" -> { status = "✅ Channel on its way: usable once it confirms."; ln.refresh(); orderId = null; break }
-                "failed" -> { status = null; err = "Not opened: " + (o.reason ?: "unknown") + ". The fee comes back by itself."; orderId = null; break }
-                "expired" -> { status = null; err = "The request expired without being paid."; orderId = null; break }
+            when (Inbound.phase(o.status)) {
+                Inbound.Phase.OPENED -> { status = "✅ Channel on its way: usable once it confirms."; ln.refresh(); orderId = null; break }
+                Inbound.Phase.FAILED -> { status = null; err = "Not opened: " + (o.reason ?: "unknown") + ". The fee comes back by itself."; orderId = null; break }
+                Inbound.Phase.EXPIRED -> { status = null; err = "The request expired without being paid."; orderId = null; break }
+                // Stopped for a check by hand: not in progress any more, nothing for the app to wait for.
+                Inbound.Phase.OPERATOR -> { status = null; review = id to o.reason; orderId = null; break }
+                Inbound.Phase.IN_PROGRESS -> {}
             }
         }
     }
@@ -725,7 +730,7 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
                     style = MaterialTheme.typography.bodySmall, color = Warn)
                 PrimaryButton(if (busy) "ASKING…" else "ASK FOR $millions MILLION", Modifier.fillMaxWidth(), color = LnGold,
                     enabled = !busy && orderId == null && canPay) {
-                    busy = true; err = null; status = null
+                    busy = true; err = null; status = null; review = null
                     scope.launch {
                         runCatching {
                             withContext(ioDispatcher) {
@@ -739,6 +744,13 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
             }
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Good) }
+        review?.let { (id, reason) ->
+            Text("⏸ Being reviewed by the operator", style = MaterialTheme.typography.bodyMedium, color = Warn)
+            Text("Something unusual stopped this request and Kilombino checks it by hand. Your fee is held, not lost: " +
+                "it either becomes the channel or comes back. Nothing to do here; if you write to Kilombino, give this " +
+                "request's number: $id.", style = MaterialTheme.typography.bodySmall, color = TextSoft)
+            reason?.let { Text("The service says: $it", style = MaterialTheme.typography.bodySmall, color = TextFaint) }
+        }
         err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Bad) }
     }
     quote?.let { q ->
