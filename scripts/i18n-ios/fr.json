@@ -550,5 +550,7 @@
  "Tor did not come up: {0}": "Tor n'a pas démarré : {0}",
  "no connection through Tor on this platform": "pas de connexion par Tor sur cette plateforme",
  "added": "ajouté",
- "testing…": "test en cours…"
+ "testing…": "test en cours…",
+ " Where do I copy the address?": " Où copier l'adresse ?",
+ "No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "Pas besoin d'Orbot ni d'un VPN : Kilowallet a son propre Tor pour les adresses .onion, et Tor dans Tor échoue souvent."
 }
