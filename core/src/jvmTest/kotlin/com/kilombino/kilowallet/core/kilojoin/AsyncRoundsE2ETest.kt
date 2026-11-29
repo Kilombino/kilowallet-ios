@@ -606,6 +606,11 @@ class AsyncRoundsE2ETest {
         Thread.sleep(2000)
         assertTrue(c.st.voteAcked != c.st.voteId, "no acknowledgment while the creator is down")
         advance(20 * 60)
+        // The outputs wait 4 s after the round is called (instead of 0–1 s): the test must catch the
+        // restarted creator in CLOSING to stop it there. With an instant hand-in a slow machine (CI's
+        // macOS runners) saw the creator go from CLOSING to SIGNING between two polls, and the test
+        // timed out waiting for a phase that had already passed.
+        PoolSession.handInDelaySeconds = { 4L }
         a.restart()
         waitFor("C recorded after the restart") { c.st.voteAcked == c.st.voteId }
         // Down again as soon as its round is called: the outputs come in while it's away.
