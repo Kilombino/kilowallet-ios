@@ -552,5 +552,10 @@
  "added": "ajouté",
  "testing…": "test en cours…",
  " Where do I copy the address?": " Où copier l'adresse ?",
- "No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "Pas besoin d'Orbot ni d'un VPN : Kilowallet a son propre Tor pour les adresses .onion, et Tor dans Tor échoue souvent."
+ "No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "Pas besoin d'Orbot ni d'un VPN : Kilowallet a son propre Tor pour les adresses .onion, et Tor dans Tor échoue souvent.",
+ "On iPhone the swap only goes on while the app is open.": "Sur iPhone, l'échange n'avance que lorsque l'app est ouverte.",
+ "no network here": "pas de réseau ici",
+ "no on-chain address to pay to": "aucune adresse on-chain à payer",
+ "the payment failed: {0}": "le paiement a échoué : {0}",
+ "waiting for the lockup to confirm": "en attente de la confirmation du blocage"
 }

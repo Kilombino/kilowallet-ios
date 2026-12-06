@@ -405,6 +405,13 @@ class Scanner(
         } finally { c.close() }
     }
 
+    /** One conversation with the server, in the scanner's queue (Kiloswap asks about the lockup and the claim). */
+    suspend fun <T> electrum(endpoint: NodeEndpoint, pinnedFingerprint: String?, f: (ElectrumClient) -> T): T =
+        withContext(worker) {
+            val client = client(endpoint, pinnedFingerprint)
+            try { client.connect(); f(client) } finally { client.close() }
+        }
+
     suspend fun broadcast(rawTxHex: String, endpoint: NodeEndpoint, pinnedFingerprint: String?): String =
         withContext(worker) {
             val client = client(endpoint, pinnedFingerprint)

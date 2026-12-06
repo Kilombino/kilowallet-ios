@@ -552,5 +552,10 @@
  "added": "已添加",
  "testing…": "正在测试…",
  " Where do I copy the address?": " 地址在哪里复制？",
- "No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "无需 Orbot 或 VPN：Kilowallet 自带 Tor 访问 .onion 地址，而 Tor 套 Tor 经常失败。"
+ "No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "无需 Orbot 或 VPN：Kilowallet 自带 Tor 访问 .onion 地址，而 Tor 套 Tor 经常失败。",
+ "On iPhone the swap only goes on while the app is open.": "在 iPhone 上，只有应用打开时兑换才会继续。",
+ "no network here": "这里没有网络",
+ "no on-chain address to pay to": "没有可支付的链上地址",
+ "the payment failed: {0}": "付款失败：{0}",
+ "waiting for the lockup to confirm": "等待锁定交易确认"
 }

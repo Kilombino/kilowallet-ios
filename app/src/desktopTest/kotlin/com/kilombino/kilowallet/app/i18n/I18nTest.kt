@@ -167,6 +167,8 @@ class I18nTest {
         "USD", "EUR", "fiat", "replace",
         // The balance unit switch (Android 1.7.0): its preference key.
         "ui.balance_btc",
+        // Kiloswap (Android 1.7.0): the demo swap's made-up values, its screenshot name, the Keychain key and a JSON field, and the row's symbols.
+        "bc1p…", "bc1q…", "lnbc…", "demo-swap", "ln-kiloswap", "kiloswap.12", "id", "⇄ 12 345 sats · 12",
         // "Legacy" is the same word in every table but Chinese.
         "Legacy · 1… (BIP44)",
         // The same word in Spanish (and others): "host", "total", "conf".

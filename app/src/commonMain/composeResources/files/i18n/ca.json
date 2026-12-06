@@ -3091,5 +3091,10 @@
 "added": "afegit",
 "testing…": "provant…",
 " Where do I copy the address?": " On copio l'adreça?",
-"No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "No cal Orbot ni cap VPN: Kilowallet porta el seu propi Tor per a les adreces .onion, i Tor dins de Tor sol fallar."
+"No need for Orbot or a VPN: Kilowallet has its own Tor for .onion addresses, and Tor inside Tor often fails.": "No cal Orbot ni cap VPN: Kilowallet porta el seu propi Tor per a les adreces .onion, i Tor dins de Tor sol fallar.",
+"On iPhone the swap only goes on while the app is open.": "A l'iPhone l'intercanvi només avança amb l'app oberta.",
+"no network here": "aquí no hi ha xarxa",
+"no on-chain address to pay to": "no hi ha cap adreça on-chain on pagar",
+"the payment failed: {0}": "el pagament ha fallat: {0}",
+"waiting for the lockup to confirm": "esperant que es confirmi el bloqueig"
 }

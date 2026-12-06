@@ -256,6 +256,22 @@ class WalletModel(private val platform: AppPlatform) {
     /** Lightning: the node on this phone (LND linked in), ported from Android's ln/Lightning.kt. */
     val lightning = LightningModel(platform)
     val ark = ArkModel(platform)
+    /**
+     * Kiloswap (Android 1.7.0): Lightning → on-chain. Its lockup and claim are looked up on the
+     * Electrum server (it asks about Kiloswap's script, which a node's watch-only wallet doesn't know).
+     */
+    val kiloswap = KiloswapModel(platform, lightning, object : com.kilombino.kilowallet.core.ln.Kiloswap.Wallet {
+        override suspend fun tip(): Int { val s = _state.value; return scanner.electrum(s.endpoint, s.pinned) { it.blockHeight() } }
+        override suspend fun confirmations(txid: String, script: ByteArray): Int {
+            val s = _state.value
+            return scanner.electrum(s.endpoint, s.pinned) { c ->
+                val tip = c.blockHeight()
+                val h = c.history(com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(script)).firstOrNull { it.txid == txid }?.height ?: 0
+                if (h <= 0) 0 else tip - h + 1
+            }
+        }
+        override suspend fun broadcast(hex: String): String { val s = _state.value; return scanner.broadcast(hex, s.endpoint, s.pinned) }
+    }, { receiveAddress(nextReceiveIndex()) })
 
     private companion object {
         // Before 1.0 one wallet at a time (kind + key); read once and moved to the keys below.
@@ -1313,6 +1329,17 @@ class WalletModel(private val platform: AppPlatform) {
                         selectTab(Tab.LIGHTNING); platform.markReady(screen)
                     }
                     "ln-move" -> { selectTab(Tab.LIGHTNING); platform.markReady(screen) }
+                    "ln-kiloswap" -> {
+                        // Kiloswap's figures as it answers them, and a made-up swap under way (nothing is asked or paid).
+                        lightning.chainTip = 979_937
+                        kiloswap.demoPair = com.kilombino.kilowallet.core.ln.Kiloswap.Pair("demo", 25_000, 4_000_000, 0.5, 623, 152)
+                        kiloswap.setDemo(listOf(com.kilombino.kilowallet.core.ln.Kiloswap.Swap("demo-swap", 120_000, "11".repeat(32), "22".repeat(32),
+                            "lnbc…", "02" + "33".repeat(32), "bc1p…", 980_081, 118_777, "0014" + "44".repeat(20), "bc1q…", 1_791_978_000L,
+                            phase = com.kilombino.kilowallet.core.ln.Kiloswap.Phase.PAID, lockupTxid = "55".repeat(32),
+                            note = "waiting for the lockup to confirm")))
+                        lightning.setDemo(demoLightning("ln-running"))
+                        selectTab(Tab.LIGHTNING); platform.markReady(screen)
+                    }
                     "settings-notify" -> { prefs.put(BalanceWatch.KEY_ON, "1"); go(Screen.Settings); platform.markReady(screen) }
                     "ln-starting", "ln-running", "ln-failed" -> {
                         lightning.chainTip = 979_937

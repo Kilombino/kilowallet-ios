@@ -270,6 +270,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     }
 
     InboundPanel(ln, s)
+    if (s.channels.isNotEmpty()) KiloswapPanel(model.kiloswap, s, demo = platform.demoScreen?.startsWith("ln-kiloswap") == true)
     if ((b?.onchainConfirmed ?: 0) + (b?.onchainUnconfirmed ?: 0) > 0) PayOnchainPanel(ln)
     ChannelBackupPanel(model, ln, platform)
     MoveOutPanel(ln, platform)
