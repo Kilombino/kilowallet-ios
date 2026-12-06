@@ -1,5 +1,5 @@
 #!/bin/bash
-# Binds LND for iOS as lnd-engine/ENGINE says (Lightning Fork 21.2 since 2 Nov 2026). Needs macOS
+# Binds LND for iOS as lnd-engine/ENGINE says (Lightning Fork .24.5 since 6 Dec 2026, as Android 1.7.0). Needs macOS
 # with Xcode and the pinned Go.
 set -euo pipefail
 cd "$(dirname "$0")/.."
