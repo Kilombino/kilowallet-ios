@@ -27,7 +27,9 @@ xcrun simctl install "$UDID" "$APP"
 
 n=0
 # "screen@lang" shows that screen in another language (the app's language picker, set by the demo).
-for screen in welcome create restore watch home simple lightning ln-starting ln-running ln-failed ark locked receive send review replace settings pool-intro pools pool-join pool-create pool-pay pool-round home@es receive@es settings@es lightning@es ln-running@es pools@es pool-round@zh home@zh dice backup cpfp receive-taproot settings-taproot pool-history psbt immature dice@es backup@es pool-history@es psbt@es ark-ready ark-ready@es ark@es ln-bridge ln-move settings-notify ln-bridge@es pool-v6 pool-v6@es pool-create-v6 jb-send jb-plan jb-progress jb-sent jb-failed jb-send@es jb-plan@es jb-sent@zh ark-live tor-live tor-log jb-live ln-live ln-kiloswap ln-kiloswap@es; do
+# KW_SCREENS (the workflow's "screens" input) takes only those; empty: all of them.
+SCREENS="${KW_SCREENS:-welcome create restore watch home simple lightning ln-starting ln-running ln-failed ark locked receive send review replace settings pool-intro pools pool-join pool-create pool-pay pool-round home@es receive@es settings@es lightning@es ln-running@es pools@es pool-round@zh home@zh dice backup cpfp receive-taproot settings-taproot pool-history psbt immature dice@es backup@es pool-history@es psbt@es ark-ready ark-ready@es ark@es ln-bridge ln-move settings-notify ln-bridge@es pool-v6 pool-v6@es pool-create-v6 jb-send jb-plan jb-progress jb-sent jb-failed jb-send@es jb-plan@es jb-sent@zh ark-live tor-live tor-log jb-live ln-live ln-kiloswap ln-kiloswap@es roblo roblo-escrow roblo-escrow-hand roblo-pay roblo-address roblo@es roblo-escrow-hand@es roblo-live}"
+for screen in $SCREENS; do
   n=$((n + 1))
   base=${screen%@*}
   name=${screen/@/-}
@@ -47,6 +49,8 @@ for screen in welcome create restore watch home simple lightning ln-starting ln-
   [ "$base" = ark-live ] && limit=300
   # The real Tor and the real JoinBlaket directory (onion, nick auth), the orderbook and the bonds on chain: no keys.
   [ "$base" = jb-live ] && limit=600
+  # ROBLO: the bundled Roblosats client in its web view; the live one reaches the coordinators through the real Tor.
+  case "$base" in roblo|roblo-escrow*|roblo-pay) limit=60 ;; roblo-address) limit=120 ;; roblo-live) limit=420 ;; esac
   for i in $(seq 1 $limit); do
     [ -f "$DATA/Documents/kw-ready-$base" ] && break
     sleep 1

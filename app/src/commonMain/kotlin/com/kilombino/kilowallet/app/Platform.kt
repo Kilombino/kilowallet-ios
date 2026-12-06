@@ -76,6 +76,24 @@ interface ArkPlatform {
     fun scheduleBackgroundRenewal() {}
 }
 
+/**
+ * 🤖 ROBLO's platform side (iOS: a WKWebView with the bundled Roblosats client, its bridge and
+ * Network.framework through Arti): the page, kept while the app runs, and its sealed store.
+ */
+interface RobloPlatform {
+    /** The page (made the first time, kept while the user moves between HOT, WATCH and ROBLO). */
+    @androidx.compose.runtime.Composable
+    fun Page(modifier: androidx.compose.ui.Modifier)
+    fun onScreen() {}
+    fun offScreen() {}
+    /** A robot or an order is kept on this phone (the backup file then carries Roblosats' data). */
+    fun hasRobots(): Boolean = false
+    /** The wallet functions the page is offered now (walletPayInvoice and walletInvoice only with Lightning on this phone). */
+    var features: List<String>
+    /** Opens a link out of the client (Safari, or the wallet a lightning: link names). */
+    fun openExternal(url: String) {}
+}
+
 interface AppPlatform {
     val seeds: SeedStore
     val prefs: Prefs
@@ -120,6 +138,8 @@ interface AppPlatform {
     val lightning: LightningPlatform? get() = null
     /** Ark, or null where it is not available (desktop, screenshot demos). */
     val ark: ArkPlatform? get() = null
+    /** 🤖 ROBLO (the Roblosats client), or null where it is not available (desktop, iOS 16). */
+    val roblo: RobloPlatform? get() = null
     /**
      * Turn the background balance check on or off (iOS: BGAppRefreshTask, when iOS decides; asks
      * for permission to notify when turned on).

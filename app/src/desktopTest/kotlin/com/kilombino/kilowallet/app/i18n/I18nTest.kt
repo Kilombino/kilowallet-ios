@@ -169,6 +169,10 @@ class I18nTest {
         "ui.balance_btc",
         // Kiloswap (Android 1.7.0): the demo swap's made-up values, its screenshot name, the Keychain key and a JSON field, and the row's symbols.
         "bc1p…", "bc1q…", "lnbc…", "demo-swap", "ln-kiloswap", "kiloswap.12", "id", "⇄ 12 345 sats · 12",
+        // ROBLO (Android 1.7.0): the tab's name, the bridge's method and purpose names, the screenshot names and their made-up request.
+        "🤖 ROBLO", "walletPay", "walletPayInvoice", "walletAddress", "walletInvoice", "payout", "refund",
+        "roblo", "roblo-live", "roblo-escrow", "roblo-escrow-hand", "roblo-pay", "roblo-address", "Roblosats escrow",
+        "0f8fad5b-d9cb-469f-a165-70867728950e", "kilobot/24", "lnbc1200u1pdemoescrowinvoicexxxxxxxxxxxxxxxx", "aa", "12 345 sats · 12 345",
         // "Legacy" is the same word in every table but Chinese.
         "Legacy · 1… (BIP44)",
         // The same word in Spanish (and others): "host", "total", "conf".

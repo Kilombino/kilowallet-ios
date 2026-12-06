@@ -173,12 +173,15 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
         if (bridge.lndAvailable() && (demoScreen == null || demoScreen == "ln-live")) IosLightning(bridge, memoryPassword = demoScreen != null) else null
 
     /** Ark when the app was built with the engine; screenshot demos only for the live start ("ark-live"). */
+    /** 🤖 ROBLO: iOS 17 or later with the client bundled (roblo-client/CLIENT). */
+    override val roblo: RobloPlatform? = if (bridge.robloAvailable()) IosRoblo(bridge, demoScreen) else null
+
     override val ark: ArkPlatform? =
         if (bridge.arkAvailable() && (demoScreen == null || demoScreen == "ark-live")) IosArk(bridge, prefs, memoryWords = demoScreen != null) else null
 }
 
 /** Screenshot demos that run the real Tor. */
-private val TOR_DEMOS = setOf("ln-live", "tor-live", "tor-log", "jb-live")
+private val TOR_DEMOS = setOf("ln-live", "tor-live", "tor-log", "jb-live", "roblo-live")
 
 @OptIn(ExperimentalForeignApi::class)
 private fun NSData.toByteArray(): ByteArray {

@@ -145,6 +145,8 @@ data class UiState(
     val taprootXpub: String? = null,
     /** Hot wallet: new receive and change addresses are Taproot (bc1p) instead of native SegWit. */
     val receiveTaproot: Boolean = false,
+    /** 🤖 ROBLO (the Roblosats client) is on screen; never kept across starts (Face ID opens it). */
+    val roblo: Boolean = false,
 ) {
     /** One XBT in [fiat], or null (off, or no price yet). */
     val perCoin: Double? get() = if (fiat == Fiat.OFF) null else market?.xbtIn(fiat)
@@ -502,6 +504,22 @@ class WalletModel(private val platform: AppPlatform) {
             if (secret == null) { say(error ?: "Not unlocked."); return@load }
             _state.update { it.copy(locked = false) }
         }
+    }
+
+    /** 🤖 ROBLO: Face ID first, as for the wallets (Android: the fingerprint). */
+    fun openRoblo() {
+        if (platform.roblo == null) return
+        if (platform.demoScreen != null || !platform.seeds.hasSeed()) { _state.update { it.copy(roblo = true) }; return }
+        platform.seeds.load(I18n.tr("Open Roblosats")) { secret, error ->
+            if (secret == null) { say(error ?: "Not unlocked."); return@load }
+            _state.update { it.copy(roblo = true) }
+        }
+    }
+
+    /** Back from ROBLO to a wallet ([kind]; the one under it when null). */
+    fun closeRoblo(kind: WalletKind? = null) {
+        _state.update { it.copy(roblo = false) }
+        if (kind != null && kind != _state.value.kind) switchWallet(kind)
     }
 
     /** Screenshot mode (a throwaway demo wallet, nothing sent anywhere). */
@@ -1339,6 +1357,21 @@ class WalletModel(private val platform: AppPlatform) {
                             note = "waiting for the lockup to confirm")))
                         lightning.setDemo(demoLightning("ln-running"))
                         selectTab(Tab.LIGHTNING); platform.markReady(screen)
+                    }
+                    "roblo", "roblo-live" -> openRoblo() // the platform marks it ready once the client has loaded
+                    "roblo-escrow", "roblo-escrow-hand", "roblo-pay", "roblo-address" -> {
+                        // The page's wallet requests as the client makes them (made up: nothing is paid or handed out).
+                        val u = "0f8fad5b-d9cb-469f-a165-70867728950e"
+                        openRoblo()
+                        if (screen == "roblo-address") scan()
+                        delay(1_500)
+                        com.kilombino.kilowallet.core.roblo.RobloWallet.offer(when (screen) {
+                            "roblo-pay" -> com.kilombino.kilowallet.core.roblo.RobloWallet.Request.Pay(u, "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", 250_000, "kilobot/24", 3.0)
+                            "roblo-address" -> com.kilombino.kilowallet.core.roblo.RobloWallet.Request.Address(u, "payout", "kilobot/24")
+                            else -> com.kilombino.kilowallet.core.roblo.RobloWallet.Request.PayInvoice(u, "lnbc1200u1pdemoescrowinvoicexxxxxxxxxxxxxxxx", "kilobot/24")
+                        })
+                        delay(if (screen == "roblo-address") 30_000 else 3_000)
+                        platform.markReady(screen)
                     }
                     "settings-notify" -> { prefs.put(BalanceWatch.KEY_ON, "1"); go(Screen.Settings); platform.markReady(screen) }
                     "ln-starting", "ln-running", "ln-failed" -> {

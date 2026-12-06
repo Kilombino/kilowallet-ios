@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0FFEE000000000000000E01 /* RobloWeb.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE000000000000000E02 /* RobloWeb.swift */; };
 		A2DB94A1B8D1D4BBE8CA3D52 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399D08DBDA3C31E197EB6961 /* iOSApp.swift */; };
 		8C24DF3C6F8D8C3DF2172AB5 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BD7A0AA721718E96D130B1 /* ContentView.swift */; };
 		97229F7A1A6BE1044726833E /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A8FA1AD56754D6005D93FB9 /* Bridge.swift */; };
@@ -27,6 +28,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C0FFEE000000000000000E02 /* RobloWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobloWeb.swift; sourceTree = "<group>"; };
 		399D08DBDA3C31E197EB6961 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
 		87BD7A0AA721718E96D130B1 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		9A8FA1AD56754D6005D93FB9 /* Bridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				C0FFEE000000000000000A06 /* ArtiEngine.swift */,
 				C0FFEE000000000000000A08 /* BalanceWatch.swift */,
 				9267B55DABDD08D11B695885 /* Keychain.swift */,
+				C0FFEE000000000000000E02 /* RobloWeb.swift */,
 				233B7995D37BBB0F5CE870B3 /* ElectrumConnection.swift */,
 				AD495524FB540E452313EE93 /* QrCode.swift */,
 				F11EB12D6E0F4A1B8C3D2E02 /* FileBridge.swift */,
@@ -231,7 +234,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :app:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :app:embedAndSignAppleFrameworkForXcode\nsh scripts/roblo-client.sh \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/roblo\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -248,6 +251,7 @@
 				C0FFEE000000000000000A05 /* ArtiEngine.swift in Sources */,
 				C0FFEE000000000000000A07 /* BalanceWatch.swift in Sources */,
 				85B9D0D31C81531652DAEE96 /* Keychain.swift in Sources */,
+				C0FFEE000000000000000E01 /* RobloWeb.swift in Sources */,
 				D9D6B73F416D057687211ACD /* ElectrumConnection.swift in Sources */,
 				96D38FB4F22BF89419F4FD06 /* QrCode.swift in Sources */,
 				F11EB12D6E0F4A1B8C3D2E01 /* FileBridge.swift in Sources */,

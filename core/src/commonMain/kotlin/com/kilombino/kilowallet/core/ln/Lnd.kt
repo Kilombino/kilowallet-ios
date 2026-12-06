@@ -733,6 +733,26 @@ object Lnd {
             }, onEnd = { e -> if (cont.isActive) cont.resumeWithException(e ?: LndError("the payment ended without an answer")) })
         }
 
+    /**
+     * Pays a hold invoice (Roblosats' bonds and the seller's trade escrow, Android's RobloLn.pay):
+     * [onLocked] once an HTLC of it is out (status IN_FLIGHT with an attempt in flight: the
+     * coordinator sees it locked). Then it follows the payment to its end: the preimage when the
+     * coordinator charges it, an LndError when it comes back (cancelled: the bond returned) or fails.
+     */
+    suspend fun payHold(invoice: String, feeLimitSats: Long, timeoutSeconds: Int = 120, onLocked: () -> Unit): String =
+        suspendCancellableCoroutine { cont ->
+            val req = Pb().string(5, invoice.trim()).int(6, timeoutSeconds).int(7, feeLimitSats).build()
+            var locked = false
+            stream({ engine.call("routerSendPaymentV2", req, it) }, onMsg = { p ->
+                // lnrpc.Payment: status=10 (1 IN_FLIGHT), htlcs=14 (HTLCAttempt: status=2, 0 IN_FLIGHT).
+                if (!locked && p.int(10) == 1 && p.msgs(14).any { it.int(2) == 0 }) { locked = true; onLocked() }
+                when (p.int(10)) {
+                    2 -> if (cont.isActive) cont.resume(p.string(6))
+                    3 -> if (cont.isActive) cont.resumeWithException(LndError(failureText(p.int(16))))
+                }
+            }, onEnd = { e -> if (cont.isActive) cont.resumeWithException(e ?: LndError("the payment ended without an answer")) })
+        }
+
     private fun failureText(code: Int) = when (code) {
         1 -> "timed out without finding a route"
         2 -> "no route to the destination with enough liquidity"

@@ -31,6 +31,46 @@ final class Bridge: NSObject, IosBridge {
         if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask); backgroundTask = .invalid }
     }
 
+    // MARK: ROBLO (RobloWeb.swift)
+
+    func robloAvailable() -> Bool {
+        guard #available(iOS 17.0, *) else { return false }
+        return Bundle.main.url(forResource: "roblo", withExtension: nil)
+            .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) } ?? false
+    }
+
+    func robloOpen(script: String, userAgent: String, csp: String, listener: IosRobloListener) -> IosRobloPage? {
+        guard #available(iOS 17.0, *), let root = Bundle.main.url(forResource: "roblo", withExtension: nil) else { return nil }
+        return RobloPage(root: root, script: script, userAgent: userAgent, csp: csp, listener: listener)
+    }
+
+    func robloExchange(host: String, port: Int32, tls: Bool, socksPort: Int32, isolation: String?, request: Data, timeoutMs: Int32) -> IosRawResult {
+        guard #available(iOS 17.0, *) else { return RobloRawResult(nil, "needs iOS 17") }
+        return RobloExchange.run(host: host, port: port, tls: tls, socksPort: socksPort, isolation: isolation, request: request, timeoutMs: timeoutMs)
+    }
+
+    func copyText(text: String) {
+        DispatchQueue.main.async { UIPasteboard.general.string = text }
+    }
+
+    func shareText(text: String) {
+        DispatchQueue.main.async {
+            guard let top = Bridge.topViewController() else { return }
+            let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+            vc.popoverPresentationController?.sourceView = top.view
+            top.present(vc, animated: true)
+        }
+    }
+
+    func keepScreenOn(on: Bool) {
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on }
+    }
+
+    func openExternal(url: String) {
+        guard let u = URL(string: url), ["https", "http", "lightning", "bitcoin", "mailto", "tg"].contains(u.scheme?.lowercased() ?? "") else { return }
+        DispatchQueue.main.async { UIApplication.shared.open(u) }
+    }
+
     // MARK: Keychain
 
     func keychainSave(secret: String) -> String? { Keychain.save(secret) }

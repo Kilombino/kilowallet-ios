@@ -1,6 +1,7 @@
 package com.kilombino.kilowallet.app
 
 import platform.Foundation.NSData
+import platform.UIKit.UIView
 
 /**
  * What the Swift side of the app provides (iosApp/iosApp/Bridge.swift). Kept small and in plain
@@ -133,6 +134,50 @@ interface IosBridge {
     fun arkRemind(atEpochSeconds: Long, title: String, body: String)
     /** Ask iOS for a background run to renew Ark coins (BGProcessingTask). */
     fun arkScheduleBackground()
+
+    // ---- ROBLO (iosApp/iosApp/RobloWeb.swift): the Roblosats client in a WKWebView
+
+    /** iOS 17 or later (Tor for Network.framework) and the client bundled ("roblo" in the app's resources). */
+    fun robloAvailable(): Boolean
+    /** The page: the bundled client at kwroblo://app/, [script] (the bridge) before its own scripts. Main thread. */
+    fun robloOpen(script: String, userAgent: String, csp: String, listener: IosRobloListener): IosRobloPage?
+    /**
+     * One HTTP exchange (blocking; never on the main thread): opens [host]:[port] (TLS when [tls]),
+     * through Tor's SOCKS port [socksPort] on the circuit [isolation] (0: directly), writes
+     * [request] and returns everything until the server closes.
+     */
+    fun robloExchange(host: String, port: Int, tls: Boolean, socksPort: Int, isolation: String?, request: NSData, timeoutMs: Int): IosRawResult
+    fun copyText(text: String)
+    /** The share sheet with [text]. */
+    fun shareText(text: String)
+    /** The screen stays on (an order page waiting for the other side). */
+    fun keepScreenOn(on: Boolean)
+    /** Opens [url] outside the app (Safari, or the wallet a lightning: link names). */
+    fun openExternal(url: String)
+}
+
+/** What the ROBLO page tells the shared code; called on any thread. */
+interface IosRobloListener {
+    /** A message of the bridge ({m, a}). */
+    fun onMessage(body: String)
+    fun onLog(line: String)
+    /** A link out of the client (never opened by the page itself). */
+    fun onExternal(url: String)
+    fun onLoaded()
+    /** iOS ended the page's process: a new page is needed. */
+    fun onEnded()
+}
+
+interface IosRobloPage {
+    fun view(): UIView
+    fun evaluate(js: String)
+    fun reload()
+    fun close()
+}
+
+interface IosRawResult {
+    fun data(): NSData?
+    fun error(): String?
 }
 
 /** An animated QR being read part by part. */

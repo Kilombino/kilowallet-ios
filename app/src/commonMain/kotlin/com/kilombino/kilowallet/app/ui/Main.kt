@@ -49,7 +49,7 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
     var askSwitch by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            WalletSwitch(state) {
+            WalletSwitch(state, roblo = platform.roblo != null, onRoblo = { model.openRoblo() }) {
                 val other = if (state.kind == WalletKind.HOT) WalletKind.WATCH else WalletKind.HOT
                 if (state.hasBoth) model.switchWallet(other) else askSwitch = true
             }
@@ -89,19 +89,26 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
     )
 }
 
-/** 🔥 HOT | 👁 WATCH: the wallet on screen says its name, the other only its emoji (Android `WalletModeSwitch`). */
+/**
+ * 🔥 HOT | 👁 WATCH (| 🤖 ROBLO): the one on screen says its name, the others only their emoji
+ * (Android `WalletModeSwitch`). [onOther]: the other wallet; from ROBLO, back to the wallet tapped.
+ */
 @Composable
-private fun WalletSwitch(state: UiState, onOther: () -> Unit) {
-    val hotOn = state.kind == WalletKind.HOT
+internal fun WalletSwitch(state: UiState, roblo: Boolean = false, onRoblo: () -> Unit = {}, onWallet: ((WalletKind) -> Unit)? = null,
+                          onOther: () -> Unit) {
+    val hotOn = !state.roblo && state.kind == WalletKind.HOT
+    val watchOn = !state.roblo && state.kind != WalletKind.HOT
     Row(Modifier.clip(RoundedCornerShape(10.dp)).background(PanelSoft).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        @Composable fun seg(label: String, on: Boolean) = Text(if (on) label else label.substringBefore(' '),
+        @Composable fun seg(label: String, on: Boolean, color: Color, tap: () -> Unit) = Text(if (on) label else label.substringBefore(' '),
             style = MaterialTheme.typography.labelSmall, color = if (on) Ink else TextFaint,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Purple else Color.Transparent)
-                .clickable { if (!on) onOther() }.padding(horizontal = 8.dp, vertical = 6.dp))
-        seg("🔥 HOT", hotOn)
-        seg("👁 WATCH", !hotOn)
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) color else Color.Transparent)
+                .clickable { if (!on) tap() }.padding(horizontal = 8.dp, vertical = 6.dp))
+        val wallet = { k: WalletKind -> if (onWallet != null) onWallet(k) else onOther() }
+        seg("🔥 HOT", hotOn, Purple) { wallet(WalletKind.HOT) }
+        seg("👁 WATCH", watchOn, Purple) { wallet(WalletKind.WATCH) }
+        if (roblo) seg("🤖 ROBLO", state.roblo, RobloAccent) { onRoblo() }
     }
 }
 
