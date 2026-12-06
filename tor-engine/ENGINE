@@ -7,7 +7,7 @@
 repo=https://gitlab.torproject.org/tpo/core/arti
 tag=arti-v2.9.0
 commit=1feb307b60d84e6e87d5477728d2465b785e2f42
-crate=arti 2.9.0 (arti-client 0.49.0)
+crate=arti 2.9.0 (arti-client 0.49.0); libc held at 0.2.189 in Cargo.lock: arti 2.9.0's 0.2.191 drops proc_pidinfo for iOS, which sysinfo 0.38.4 (tor-memquota) calls
 features=tokio,rustls-ring,static-sqlite,onion-service-client,vanguards,flowctl-cc,compression,experimental-api
 build=tor-engine/build-ios.sh (profile release-small, a dynamic KilombinoTor.framework the app embeds)
 rustc=1.98.0
