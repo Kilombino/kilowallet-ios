@@ -124,6 +124,8 @@ data class UiState(
     val simple: Boolean = false,
     /** Balances and amounts masked (Android's street mode eye). */
     val hidden: Boolean = false,
+    /** The balance's big figure in BTC instead of sats (Android 1.7.0's sats ↔ BTC switch). */
+    val balanceBtc: Boolean = false,
     /** Street mode: masked every time the app opens. */
     val streetMode: Boolean = false,
     /** Locked with ⏻: nothing is shown until Face ID / Touch ID / the passcode opens it again. */
@@ -270,6 +272,7 @@ class WalletModel(private val platform: AppPlatform) {
         const val K_FIAT = "fiat"
         const val K_SIMPLE = "ui.simple"
         const val K_STREET = "ui.street"
+        const val K_BAL_BTC = "ui.balance_btc"
         const val K_REFRESH = "refresh.seconds"
         const val K_GAP = "scan.gap"
         const val K_TOR_ONLY = "tor.only"
@@ -317,6 +320,7 @@ class WalletModel(private val platform: AppPlatform) {
             fiat = prefs.get(K_FIAT) ?: "USD",
             simple = prefs.get(K_SIMPLE) == "1",
             streetMode = prefs.get(K_STREET) == "1", hidden = prefs.get(K_STREET) == "1",
+            balanceBtc = prefs.get(K_BAL_BTC) == "1",
             refreshSeconds = prefs.get(K_REFRESH)?.toIntOrNull() ?: 300,
             gapLimit = prefs.get(K_GAP)?.toIntOrNull()?.coerceIn(5, 200) ?: 20,
             market = prefs.get(K_MARKET)?.let { j -> runCatching { MarketFeed.parse(j, prefs.get(K_MARKET_AT)?.toLongOrNull() ?: 0L) }.getOrNull() },
@@ -444,6 +448,12 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     fun toggleHidden() = _state.update { it.copy(hidden = !it.hidden) }
+
+    /** The sats ↔ BTC switch next to the balance (kept); only the balance card follows it. */
+    fun setBalanceBtc(on: Boolean) {
+        prefs.put(K_BAL_BTC, if (on) "1" else null)
+        _state.update { it.copy(balanceBtc = on) }
+    }
 
     fun setStreetMode(on: Boolean) {
         prefs.put(K_STREET, if (on) "1" else null)

@@ -55,6 +55,7 @@ import com.kilombino.kilowallet.core.market.Fiat
 import com.kilombino.kilowallet.core.wallet.TxConf
 import com.kilombino.kilowallet.core.wallet.movementAmount
 import com.kilombino.kilowallet.core.wallet.formatBtc
+import com.kilombino.kilowallet.core.wallet.BalanceUnit
 import com.kilombino.kilowallet.core.wallet.formatSats
 import kotlinx.coroutines.delay
 
@@ -202,14 +203,23 @@ internal fun BalanceCard(model: WalletModel, state: UiState) {
                 PulseDot(Good, 7)
             }
         }
+        // sats (exact, no decimals) or BTC, as the switch under it says (Android 1.7.0).
         if (state.hidden) Text(MASK, style = MaterialTheme.typography.headlineMedium, color = Purple)
         else Row(verticalAlignment = Alignment.Bottom) {
-            Text(formatSats(state.total), fontSize = BigNumber, fontWeight = FontWeight.Bold, color = Purple,
+            val (fig, unit) = BalanceUnit.big(state.total, state.balanceBtc)
+            Text(fig, fontSize = if (state.balanceBtc) BigNumber * 0.72f else BigNumber, fontWeight = FontWeight.Bold, color = Purple,
                 style = MaterialTheme.typography.displayLarge)
-            Text(" sats", style = MaterialTheme.typography.titleLarge, color = Purple.copy(alpha = 0.7f),
+            Text(" $unit", style = MaterialTheme.typography.titleLarge, color = Purple.copy(alpha = 0.7f),
                 modifier = Modifier.padding(bottom = 8.dp))
         }
-        Text(if (state.hidden) MASK else formatBtc(state.total) + " ₿", style = MaterialTheme.typography.bodySmall, color = TextFaint)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (state.hidden) MASK else BalanceUnit.small(state.total, state.balanceBtc), style = MaterialTheme.typography.bodySmall,
+                color = TextFaint, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip("sats", !state.balanceBtc) { model.setBalanceBtc(false) }
+                Chip("BTC", state.balanceBtc) { model.setBalanceBtc(true) }
+            }
+        }
         if (state.fiat != Fiat.OFF) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (state.hidden) "≈ $MASK" else "≈ " + (state.perCoin?.let { Fiat.format(it * state.total / 1e8, state.fiat) } ?: Fiat.missing(state.fiat)),
                 style = MaterialTheme.typography.titleLarge, color = TextMain, modifier = Modifier.weight(1f))

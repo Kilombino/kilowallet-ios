@@ -226,3 +226,17 @@ fun formatBtc(sats: Long): String {
     val a = kotlin.math.abs(sats)
     return (if (sats < 0) "-" else "") + "${a / 100_000_000L}." + (a % 100_000_000L).toString().padStart(8, '0')
 }
+
+/**
+ * How the balance's big figure reads (Android 1.7.0 BalanceUnit): in sats (the default, an exact
+ * integer, no decimals) or in BTC (8 decimals), with the other unit on the small line under it.
+ */
+object BalanceUnit {
+    /** The big figure and its unit: "12 345" + "sats", or "0.00012345" + "BTC". */
+    fun big(sats: Long, inBtc: Boolean, satsUnit: String = "sats", coin: String = "BTC"): Pair<String, String> =
+        if (inBtc) formatBtc(sats) to coin else formatSats(sats) to satsUnit
+
+    /** The small line under it: the other unit. */
+    fun small(sats: Long, inBtc: Boolean, satsUnit: String = "sats", coin: String = "BTC"): String =
+        if (inBtc) "${formatSats(sats)} $satsUnit" else "${formatBtc(sats)} $coin"
+}

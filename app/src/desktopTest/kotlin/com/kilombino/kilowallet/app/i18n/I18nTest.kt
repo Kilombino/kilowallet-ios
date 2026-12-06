@@ -165,6 +165,8 @@ class I18nTest {
         "word word …\npassphrase",
         // Currency codes, a preference key and the RBF screenshot's name.
         "USD", "EUR", "fiat", "replace",
+        // The balance unit switch (Android 1.7.0): its preference key.
+        "ui.balance_btc",
         // "Legacy" is the same word in every table but Chinese.
         "Legacy · 1… (BIP44)",
         // The same word in Spanish (and others): "host", "total", "conf".
