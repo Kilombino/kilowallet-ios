@@ -96,6 +96,16 @@ interface RobloPlatform {
     fun exportData(): kotlinx.serialization.json.JsonObject? = null
     /** A backup file's "roblo" section put back (sealed again with this phone's key). */
     fun importData(o: kotlinx.serialization.json.JsonObject) {}
+    /** Hold payments paid with the node, kept until they end. */
+    val holds: com.kilombino.kilowallet.core.roblo.RobloHolds
+    /** A local notification at [atEpochSeconds] about a held payment (null: remove it). */
+    fun remind(atEpochSeconds: Long?, title: String, body: String) {}
+    /** Roblosats' notices with the app in the background (iOS: a background refresh when iOS decides); asks to notify when turned on. */
+    fun scheduleNotices(on: Boolean) {}
+    /** A notice tapped: the order the page opens next ({path, robot}). */
+    fun navigate(navigation: String) {}
+    /** The notice the user tapped to open the app ({path, robot}), once; null when none. */
+    fun takeTapped(): String? = null
 }
 
 interface AppPlatform {

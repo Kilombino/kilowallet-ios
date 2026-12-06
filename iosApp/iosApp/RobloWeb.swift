@@ -2,6 +2,8 @@ import Foundation
 import UIKit
 import WebKit
 import Network
+import BackgroundTasks
+import UserNotifications
 import KilowalletApp
 
 /// The ROBLO tab's page (the Roblosats client bundled in the app as "roblo", pinned in
@@ -271,4 +273,122 @@ final class RobloRawResult: NSObject, IosRawResult {
     init(_ d: Data?, _ e: String?) { self.d = d; self.e = e }
     func data() -> Data? { d }
     func error() -> String? { e }
+}
+
+/// Roblosats' notices and held payments with the app closed, as far as iOS allows (Android's
+/// RobloWatch inside its watcher service): a BGAppRefreshTask (when iOS decides, about 30 s) looks
+/// at the coordinators' relays for the robots' notices; while a payment is held in a Lightning
+/// channel, a BGProcessingTask starts the node to follow it and a reminder asks to open the app.
+/// Tapping a notice opens ROBLO on its order.
+enum RobloNotices {
+    static let noticesTask = "com.kilombino.kilowallet.roblo-notices"
+    static let holdTask = "com.kilombino.kilowallet.roblo-hold"
+    private static let remindId = "roblo-held"
+    private static let tappedKey = "kw.roblo.tapped"
+    private static let onKey = "kw.roblo.notices_on"
+    private static let delegate = Delegate()
+
+    /// Registered once at launch (iOSApp.init).
+    static func register() {
+        UNUserNotificationCenter.current().delegate = delegate
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: noticesTask, using: nil) { task in
+            guard let task = task as? BGAppRefreshTask else { return }
+            scheduleNotices()
+            var finished = false
+            task.expirationHandler = { if !finished { finished = true; task.setTaskCompleted(success: false) } }
+            RobloBackgroundKt.robloNoticesInBackground(bridge: Bridge.shared) { ok in
+                DispatchQueue.main.async { if !finished { finished = true; task.setTaskCompleted(success: ok.boolValue) } }
+            }
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: holdTask, using: nil) { task in
+            guard let task = task as? BGProcessingTask else { return }
+            var finished = false
+            task.expirationHandler = { if !finished { finished = true; task.setTaskCompleted(success: false) } }
+            RobloBackgroundKt.robloHoldInBackground(bridge: Bridge.shared, waitS: 240) { ok in
+                DispatchQueue.main.async {
+                    if !ok.boolValue { scheduleHold() }
+                    if !finished { finished = true; task.setTaskCompleted(success: ok.boolValue) }
+                }
+            }
+        }
+    }
+
+    static func setNotices(_ on: Bool) {
+        UserDefaults.standard.set(on ? "1" : "0", forKey: onKey)
+        if on {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            scheduleNotices()
+        } else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: noticesTask)
+        }
+    }
+
+    static func scheduleNotices() {
+        guard UserDefaults.standard.string(forKey: onKey) == "1" else { return }
+        let req = BGAppRefreshTaskRequest(identifier: noticesTask)
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    static func scheduleHold() {
+        let req = BGProcessingTaskRequest(identifier: holdTask)
+        req.requiresNetworkConnectivity = true
+        req.requiresExternalPower = false
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    /// A held payment: the reminder at [at] and the node's background run; 0 removes both.
+    static func remind(at: Int64, title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [remindId])
+        guard at > 0 else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: holdTask); return }
+        scheduleHold()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let wait = max(60, TimeInterval(at) - Date().timeIntervalSince1970)
+            center.add(UNNotificationRequest(identifier: remindId, content: content,
+                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+        }
+    }
+
+    static func notify(title: String, body: String, navigation: String, urgent: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.threadIdentifier = "roblosats"
+        if urgent { content.interruptionLevel = .timeSensitive }
+        if !navigation.isEmpty { content.userInfo = ["roblo": navigation] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    static func takeTapped() -> String? {
+        let d = UserDefaults.standard
+        guard let v = d.string(forKey: tappedKey) else { return nil }
+        d.removeObject(forKey: tappedKey)
+        return v
+    }
+
+    final class Delegate: NSObject, UNUserNotificationCenterDelegate {
+        /// The app on screen: shown as a banner too (a step of a trade must not be missed).
+        func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+            completionHandler([.banner, .list, .sound])
+        }
+
+        func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                    withCompletionHandler completionHandler: @escaping () -> Void) {
+            if let nav = response.notification.request.content.userInfo["roblo"] as? String {
+                UserDefaults.standard.set(nav, forKey: tappedKey)
+                // Already open: the shared code looks for it when the app comes to the foreground.
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+            }
+            completionHandler()
+        }
+    }
 }

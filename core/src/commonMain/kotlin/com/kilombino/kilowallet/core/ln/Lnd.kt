@@ -750,7 +750,21 @@ object Lnd {
                     2 -> if (cont.isActive) cont.resume(p.string(6))
                     3 -> if (cont.isActive) cont.resumeWithException(LndError(failureText(p.int(16))))
                 }
-            }, onEnd = { e -> if (cont.isActive) cont.resumeWithException(e ?: LndError("the payment ended without an answer")) })
+            }, onEnd = { e -> if (cont.isActive) cont.resumeWithException(HoldUnknown(e?.message ?: "the payment ended without an answer")) })
+        }
+
+    /** Follows a held payment already under way (routerrpc.TrackPaymentV2) to its end, like [payHold]. */
+    suspend fun trackHold(hashHex: String, onLocked: () -> Unit = {}): String =
+        suspendCancellableCoroutine { cont ->
+            val hash = hashHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            var locked = false
+            stream({ engine.call("routerTrackPaymentV2", Pb().bytes(1, hash).build(), it) }, onMsg = { p ->
+                if (!locked && p.int(10) == 1) { locked = true; onLocked() }
+                when (p.int(10)) {
+                    2 -> if (cont.isActive) cont.resume(p.string(6))
+                    3 -> if (cont.isActive) cont.resumeWithException(LndError(failureText(p.int(16))))
+                }
+            }, onEnd = { e -> if (cont.isActive) cont.resumeWithException(HoldUnknown(e?.message ?: "the follow-up ended without an answer")) })
         }
 
     private fun failureText(code: Int) = when (code) {
@@ -794,3 +808,6 @@ object Lnd {
 }
 
 class LndError(msg: String) : Exception(msg)
+
+/** A held payment's follow-up ended with no outcome (the node stopped, the stream broke): it may still be held. */
+class HoldUnknown(msg: String) : Exception(msg)

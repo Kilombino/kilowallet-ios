@@ -154,6 +154,18 @@ interface IosBridge {
     fun keepScreenOn(on: Boolean)
     /** Opens [url] outside the app (Safari, or the wallet a lightning: link names). */
     fun openExternal(url: String)
+    /**
+     * A Roblosats payment held in a channel: a local notification at [atEpochSeconds] asking to
+     * open the app, and a background run (BGProcessingTask) that starts the node to follow it.
+     * 0: both removed.
+     */
+    fun robloRemind(atEpochSeconds: Long, title: String, body: String)
+    /** Roblosats' notices with the app closed (BGAppRefreshTask, when iOS decides); asks to notify when on. */
+    fun robloNoticesSchedule(on: Boolean)
+    /** A notice now; tapping it opens ROBLO on [navigation] ({path, robot}). [urgent]: the order needs the user. */
+    fun robloNotify(title: String, body: String, navigation: String, urgent: Boolean)
+    /** The notice tapped to open the app, once (null or empty: none). */
+    fun robloTakeTapped(): String?
 }
 
 /** What the ROBLO page tells the shared code; called on any thread. */

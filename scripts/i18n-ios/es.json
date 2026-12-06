@@ -582,5 +582,9 @@
  "your bond back": "la devolución de tu fianza",
  "order #{0}": "orden #{0}",
  "new order": "orden nueva",
- "Open Roblosats": "Abrir Roblosats"
+ "Open Roblosats": "Abrir Roblosats",
+ "A Roblosats payment is locked in your Lightning channel: open Kilowallet so your node can follow it.": "Hay un pago de Roblosats bloqueado en tu canal Lightning: abre Kilowallet para que tu nodo pueda seguirlo.",
+ "Not a Lightning invoice: {0}": "No es una factura Lightning: {0}",
+ "This invoice is not for Bitcoin (BLAKE2b).": "Esta factura no es de Bitcoin (BLAKE2b).",
+ "Roblosats": "Roblosats"
 }

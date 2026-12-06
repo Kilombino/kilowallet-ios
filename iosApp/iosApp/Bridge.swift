@@ -71,6 +71,13 @@ final class Bridge: NSObject, IosBridge {
         DispatchQueue.main.async { UIApplication.shared.open(u) }
     }
 
+    func robloRemind(atEpochSeconds: Int64, title: String, body: String) { RobloNotices.remind(at: atEpochSeconds, title: title, body: body) }
+    func robloNoticesSchedule(on: Bool) { RobloNotices.setNotices(on) }
+    func robloNotify(title: String, body: String, navigation: String, urgent: Bool) {
+        RobloNotices.notify(title: title, body: body, navigation: navigation, urgent: urgent)
+    }
+    func robloTakeTapped() -> String? { RobloNotices.takeTapped() }
+
     // MARK: Keychain
 
     func keychainSave(secret: String) -> String? { Keychain.save(secret) }

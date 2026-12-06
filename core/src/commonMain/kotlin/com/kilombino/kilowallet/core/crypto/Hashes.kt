@@ -12,6 +12,7 @@ import org.kotlincrypto.macs.hmac.sha2.HmacSHA512
 object Hashes {
 
     fun sha256(data: ByteArray): ByteArray = SHA256().digest(data)
+    fun sha512(data: ByteArray): ByteArray = org.kotlincrypto.hash.sha2.SHA512().digest(data)
 
     /** Bitcoin's double-SHA256, used for Base58Check checksums and txids. */
     fun doubleSha256(data: ByteArray): ByteArray = sha256(sha256(data))

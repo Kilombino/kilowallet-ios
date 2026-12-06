@@ -296,17 +296,11 @@ private fun LnPaySheet(r: RobloWallet.Request.PayInvoice, model: WalletModel, pl
             platform.seeds.load("Lock · " + orderText(r.orderRef)) { secret, e ->
                 if (secret == null) { error = e ?: "Not unlocked."; return@load }
                 busy = true
-                sheetScope.launch {
-                    val fee = model.lightning.feeLimit(info!!.sats)
-                    runCatching {
-                        withContext(ioDispatcher) {
-                            Lnd.payHold(r.bolt11, fee) { sheetScope.launch { RobloWallet.finish(r, true, "locked") } }
-                        }
-                    }.onFailure { e2 ->
-                        // Before the lock: the sheet says why. After it: the bond came back or the trade ended.
-                        if (RobloWallet.request.value === r) { busy = false; error = Lnd.payError(e2); byHand = true }
-                    }
-                }
+                val ln = model.robloLn
+                if (ln == null) { busy = false; error = "This Kilowallet has no Lightning node."; return@load }
+                ln.pay(r.bolt11, r.orderRef,
+                    onLocked = { sheetScope.launch { RobloWallet.finish(r, true, "locked") } },
+                    onFailed = { why -> sheetScope.launch { if (RobloWallet.request.value === r) { busy = false; error = why; byHand = true } } })
             }
         }
     })

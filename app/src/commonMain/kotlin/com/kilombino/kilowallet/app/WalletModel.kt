@@ -257,6 +257,8 @@ class WalletModel(private val platform: AppPlatform) {
 
     /** Lightning: the node on this phone (LND linked in), ported from Android's ln/Lightning.kt. */
     val lightning = LightningModel(platform)
+    /** Roblosats' hold invoices paid with the node, kept and followed to their end (ROBLO tab). */
+    val robloLn: RobloLnModel? = platform.roblo?.let { RobloLnModel(platform, lightning, it.holds) }
     val ark = ArkModel(platform)
     /**
      * Kiloswap (Android 1.7.0): Lightning → on-chain. Its lockup and claim are looked up on the
@@ -346,8 +348,23 @@ class WalletModel(private val platform: AppPlatform) {
         if (kind != null && zpub != null) scan()
         refreshPrice()
         if (platform.demoScreen == null) pools.attach()
-        if (platform.demoScreen == null && kind == WalletKind.HOT) lightning.resume()
+        // A Roblosats payment held in a channel: the node comes up whichever wallet is on screen.
+        if (platform.demoScreen == null && (kind == WalletKind.HOT || robloLn?.live() == true)) lightning.resume()
         if (platform.demoScreen == null && kind == WalletKind.HOT) ark.resume()
+        robloLn?.let { r ->
+            // Each time the node is running again, the held payments are followed again.
+            scope.launch { lightning.status.collect { if (it is LightningModel.Status.Running) r.resume() } }
+            platform.onForeground { if (platform.demoScreen == null && r.live() && lightning.status.value !is LightningModel.Status.Running) lightning.resume() }
+            r.reminder()
+        }
+        // Roblosats' notices in the background: on while it has robots and its own setting allows it.
+        platform.roblo?.let { ro ->
+            if (platform.demoScreen == null && ro.hasRobots()) ro.scheduleNotices(true)
+            // A tapped notice opens ROBLO on its order (after Face ID).
+            fun tapped() { ro.takeTapped()?.let { nav -> ro.navigate(nav); if (!_state.value.roblo) openRoblo() } }
+            tapped()
+            platform.onForeground { scope.launch { tapped() } }
+        }
     }
 
     // ------------------------------------------------------------------ Lightning

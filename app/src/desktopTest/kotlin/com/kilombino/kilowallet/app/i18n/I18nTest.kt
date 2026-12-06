@@ -172,6 +172,7 @@ class I18nTest {
         // ROBLO (Android 1.7.0): the tab's name, the bridge's method and purpose names, the screenshot names and their made-up request.
         "🤖 ROBLO", "walletPay", "walletPayInvoice", "walletAddress", "walletInvoice", "payout", "refund",
         "roblo", "roblo-live", "roblo-escrow", "roblo-escrow-hand", "roblo-pay", "roblo-address", "Roblosats escrow",
+        "Kilowallet · Roblosats", "Roblosats lock",
         "0f8fad5b-d9cb-469f-a165-70867728950e", "kilobot/24", "lnbc1200u1pdemoescrowinvoicexxxxxxxxxxxxxxxx", "aa", "12 345 sats · 12 345",
         // "Legacy" is the same word in every table but Chinese.
         "Legacy · 1… (BIP44)",

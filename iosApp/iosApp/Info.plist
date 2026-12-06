@@ -44,6 +44,8 @@
 	<array>
 		<string>com.kilombino.kilowallet.ark-renew</string>
 		<string>com.kilombino.kilowallet.watch</string>
+		<string>com.kilombino.kilowallet.roblo-notices</string>
+		<string>com.kilombino.kilowallet.roblo-hold</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

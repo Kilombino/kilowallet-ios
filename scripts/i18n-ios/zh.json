@@ -582,5 +582,9 @@
  "your bond back": "退回你的保证金",
  "order #{0}": "订单 #{0}",
  "new order": "新订单",
- "Open Roblosats": "打开 Roblosats"
+ "Open Roblosats": "打开 Roblosats",
+ "A Roblosats payment is locked in your Lightning channel: open Kilowallet so your node can follow it.": "一笔 Roblosats 付款锁定在你的闪电通道中：请打开 Kilowallet，让你的节点能够跟进它。",
+ "Not a Lightning invoice: {0}": "不是闪电发票：{0}",
+ "This invoice is not for Bitcoin (BLAKE2b).": "这张发票不是比特币（BLAKE2b）的。",
+ "Roblosats": "Roblosats"
 }

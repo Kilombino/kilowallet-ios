@@ -14,6 +14,7 @@ import com.kilombino.kilowallet.core.platform.secureRandomBytes
 import com.kilombino.kilowallet.core.roblo.RobloBridge
 import com.kilombino.kilowallet.core.roblo.RobloNet
 import com.kilombino.kilowallet.core.roblo.RobloStore
+import com.kilombino.kilowallet.core.roblo.RobloWatch
 import com.kilombino.kilowallet.core.tor.Tor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,64 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
     }
 
     val store = RobloStore(kv, RobloStore.XSealer(::key))
+
+    override val holds = com.kilombino.kilowallet.core.roblo.RobloHolds(kv)
+
+    override fun remind(atEpochSeconds: Long?, title: String, body: String) {
+        if (demo != null) return
+        bridge.robloRemind(atEpochSeconds ?: 0, title, body)
+    }
+
+    private var noticesJob: Job? = null
+
+    /** Background refresh on (iOS decides when), and a look every few minutes while the app is open. */
+    override fun scheduleNotices(on: Boolean) {
+        bridge.robloNoticesSchedule(on)
+        noticesJob?.cancel(); noticesJob = null
+        if (!on || demo != null) return
+        noticesJob = scope.launch(Dispatchers.Default) {
+            delay(20_000)
+            while (true) {
+                // The page on screen shows its own news; the watcher covers the other tabs.
+                if (page == null || !shown) runCatching { lookNow() }
+                delay(FOREGROUND_LOOK_MS)
+            }
+        }
+    }
+
+    override fun navigate(navigation: String) {
+        pendingNav = navigation
+        page?.evaluate("window.__kwNavigate && window.__kwNavigate('" + RobloBridge.encodeForJavaScript(navigation) + "')")
+    }
+
+    private var pendingNav: String = ""
+    private var shown = false
+
+    /** A tapped notice left by iOS (iosApp: the notification delegate), once. */
+    override fun takeTapped(): String? = if (demo != null) null else bridge.robloTakeTapped()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * One look at the coordinators' relays (blocking, up to [timeoutMs] per relay): the robots' new
+     * notices shown as local notifications. Tor is started if needed; without it nothing is asked.
+     */
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    fun lookNow(timeoutMs: Long = 20_000): Int {
+        if (!RobloWatch.enabled(store)) return 0
+        val port = kotlinx.coroutines.runBlocking { if (!Tor.available) null else Tor.startAndWait(90_000) } ?: return 0
+        return RobloWatch.lookOnce(store, kotlin.time.Clock.System.now().epochSeconds, fetch = { relay, request, onMessage ->
+            val route = net.route(relay, "anon")
+            if (route is RobloNet.Route.Refused) return@lookOnce false
+            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val ws = runCatching {
+                transport.openWs(relay, if (route is RobloNet.Route.Tor) port else 0, (route as? RobloNet.Route.Tor)?.isolation,
+                    onText = { m -> if (onMessage(m)) done.complete(Unit) }, onClosed = { done.complete(Unit) })
+            }.getOrNull() ?: return@lookOnce false
+            ws.send(request)
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { done.await() } }
+            ws.close()
+            true
+        }) { n -> bridge.robloNotify(n.title, n.body, n.navigation ?: "", n.needsYou) }
+    }
 
     override fun hasRobots(): Boolean = store.hasRobots()
 
@@ -131,6 +190,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
         override fun recentLogs(): String = logs.joinToString("\n")
         override fun log(line: String) = this@IosRoblo.log(line)
         override fun features(): List<String> = this@IosRoblo.features
+        override fun takeNavigation(): String = pendingNav.also { pendingNav = "" }
         override fun device(): String = "iPhone"
     }
 
@@ -184,9 +244,10 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
         }
     }
 
-    override fun onScreen() { idle?.cancel(); idle = null }
+    override fun onScreen() { shown = true; idle?.cancel(); idle = null }
 
     override fun offScreen() {
+        shown = false
         idle?.cancel()
         idle = scope.launch { delay(IDLE_MS); end("off screen for ${IDLE_MS / 60_000} min") }
     }
@@ -194,5 +255,6 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
     companion object {
         const val KEY = "roblo.key"
         const val IDLE_MS = 10 * 60_000L
+        const val FOREGROUND_LOOK_MS = 5 * 60_000L
     }
 }

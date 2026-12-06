@@ -6,6 +6,7 @@ struct iOSApp: App {
         // Must be registered before launch ends: iOS's background run to renew Ark coins.
         ArkReminder.register()
         BalanceWatch.register()
+        RobloNotices.register()
     }
 
     var body: some Scene {
