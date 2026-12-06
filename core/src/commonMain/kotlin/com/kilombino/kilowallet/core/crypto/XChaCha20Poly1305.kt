@@ -123,6 +123,23 @@ object XChaCha20Poly1305 {
         return d == 0
     }
 
+    /** Seal [plain]: ciphertext with its 16-byte tag at the end (the inverse of [open]; ROBLO's store). */
+    fun seal(key: ByteArray, nonce24: ByteArray, plain: ByteArray, ad: ByteArray): ByteArray {
+        require(key.size == 32 && nonce24.size == 24)
+        val subKey = hchacha(key, nonce24.copyOfRange(0, 16))
+        val nonce12 = ByteArray(4) + nonce24.copyOfRange(16, 24)
+        val ct = ByteArray(plain.size)
+        var counter = 1; var off = 0
+        while (off < plain.size) {
+            val ks = block(subKey, counter++, nonce12)
+            for (j in 0 until minOf(64, plain.size - off)) ct[off + j] = (plain[off + j].toInt() xor ks[j].toInt()).toByte()
+            off += 64
+        }
+        val polyKey = block(subKey, 0, nonce12).copyOf(32)
+        val macData = ad + pad16(ad.size) + ct + pad16(ct.size) + le64(ad.size.toLong()) + le64(ct.size.toLong())
+        return ct + poly1305(polyKey, macData)
+    }
+
     /** Open [ciphertext] (with its 16-byte tag at the end); null when it does not authenticate. */
     fun open(key: ByteArray, nonce24: ByteArray, ciphertext: ByteArray, ad: ByteArray): ByteArray? {
         require(key.size == 32 && nonce24.size == 24 && ciphertext.size >= 16)
