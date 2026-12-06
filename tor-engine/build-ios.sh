@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Tor engine for iOS as tor-engine/ENGINE says: KilombinoTor.xcframework (device arm64,
+# Builds the Tor engine for iOS as tor-engine/ENGINE says (Arti 2.9.0 since 6 Dec 2026, as Android 1.6.8): KilombinoTor.xcframework (device arm64,
 # simulator arm64 + x86_64), a DYNAMIC framework (KilombinoTor.framework, embedded in the app) with
 # kilombino_tor.h and a module map, so Swift can `import KilombinoTor`. Needs macOS with Xcode and rustup.
 #

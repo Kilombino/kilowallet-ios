@@ -1,6 +1,6 @@
 [package]
 name = "kilombino-tor"
-version = "2.7.0"
+version = "2.9.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Arti (the Tor Project's Tor in Rust) as a library for Kilowallet iOS: a SOCKS proxy on 127.0.0.1 inside the app"
