@@ -1194,10 +1194,15 @@ class WalletModel(private val platform: AppPlatform) {
             // JoinBlaket: PoDLE commitments already shown to makers, so a restored wallet never reuses one (Android 1.6.0).
             joinBlaket.commitments.export()?.let { t -> runCatching { kotlinx.serialization.json.Json.parseToJsonElement(t) }.getOrNull()
                 ?.let { put("joinblaket_commitments", it) } }
+            // Roblosats (the ROBLO tab): robot tokens, Garage Key, settings, rescue data, under Android's key
+            // (AppBackup "roblo"), opened here like the rest: the file is encrypted with its password.
+            platform.roblo?.exportData()?.let { put("roblo", it) }
         }
     }
 
     private fun applySettings(app: kotlinx.serialization.json.JsonObject?) {
+        // Roblosats' robots back (where the ROBLO tab exists: iOS 17 or later).
+        (app?.get("roblo") as? kotlinx.serialization.json.JsonObject)?.let { o -> runCatching { platform.roblo?.importData(o) } }
         val store = app?.get("store") as? kotlinx.serialization.json.JsonObject ?: return
         fun v(k: String) = ((store[k] as? kotlinx.serialization.json.JsonObject)?.get("v") as? kotlinx.serialization.json.JsonPrimitive)
         v("fiat")?.content?.let { if (it == Fiat.OFF || Fiat.ALL.any { f -> f.code == it }) setFiat(it) }

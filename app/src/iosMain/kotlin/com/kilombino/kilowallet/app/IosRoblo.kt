@@ -73,6 +73,11 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
 
     override fun openExternal(url: String) = bridge.openExternal(url)
 
+    override fun exportData(): kotlinx.serialization.json.JsonObject? = runCatching { store.export() }.getOrNull()
+        ?.takeIf { ((it["items"] as? kotlinx.serialization.json.JsonObject)?.size ?: 0) > 0 }
+
+    override fun importData(o: kotlinx.serialization.json.JsonObject) { store.import(o) }
+
     private fun log(line: String) {
         val l = line.take(400)
         if (demo != null) println("KW roblo: $l")
@@ -117,7 +122,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
 
     private inner class Host : RobloBridge.Host {
         override fun evaluate(js: String) { page?.evaluate(js) }
-        override fun copyToClipboard(text: String) = bridge.copyText(text)
+        override fun copyToClipboard(text: String) = bridge.clipboardSet(text)
         override fun share(text: String) = bridge.shareText(text)
         override fun keepScreenOn(on: Boolean) = bridge.keepScreenOn(on)
         override fun reload() { scope.launch { page?.reload() } }

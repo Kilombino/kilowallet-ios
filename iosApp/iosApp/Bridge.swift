@@ -49,7 +49,7 @@ final class Bridge: NSObject, IosBridge {
         return RobloExchange.run(host: host, port: port, tls: tls, socksPort: socksPort, isolation: isolation, request: request, timeoutMs: timeoutMs)
     }
 
-    func copyText(text: String) {
+    func clipboardSet(text: String) {
         DispatchQueue.main.async { UIPasteboard.general.string = text }
     }
 

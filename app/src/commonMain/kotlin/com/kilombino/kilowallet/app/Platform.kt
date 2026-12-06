@@ -92,6 +92,10 @@ interface RobloPlatform {
     var features: List<String>
     /** Opens a link out of the client (Safari, or the wallet a lightning: link names). */
     fun openExternal(url: String) {}
+    /** The client's data for the backup file (Android's .kab "roblo" section), or null when there is none. */
+    fun exportData(): kotlinx.serialization.json.JsonObject? = null
+    /** A backup file's "roblo" section put back (sealed again with this phone's key). */
+    fun importData(o: kotlinx.serialization.json.JsonObject) {}
 }
 
 interface AppPlatform {

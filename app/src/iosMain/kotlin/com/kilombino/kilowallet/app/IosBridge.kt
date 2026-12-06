@@ -147,7 +147,7 @@ interface IosBridge {
      * [request] and returns everything until the server closes.
      */
     fun robloExchange(host: String, port: Int, tls: Boolean, socksPort: Int, isolation: String?, request: NSData, timeoutMs: Int): IosRawResult
-    fun copyText(text: String)
+    fun clipboardSet(text: String)
     /** The share sheet with [text]. */
     fun shareText(text: String)
     /** The screen stays on (an order page waiting for the other side). */
