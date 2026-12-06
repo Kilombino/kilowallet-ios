@@ -63,7 +63,8 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build \
-            | tee build/xcodebuild.log | grep -E "error:|warning: .*swift|BUILD" || true
+            | tee build/xcodebuild.log | { grep -E "error:|warning: .*swift|BUILD" || true; }
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "xcodebuild failed"; grep -E "error:" build/xcodebuild.log | head -40; exit 1; }
           test -d build/dd/Build/Products/Debug-iphonesimulator/Kilowallet.app
           # The permission texts in every language (InfoPlist.strings, compiled into each .lproj).
           for l in es ca de fr it pt zh-Hans; do test -f "build/dd/Build/Products/Debug-iphonesimulator/Kilowallet.app/$l.lproj/InfoPlist.strings"; done
@@ -126,7 +127,8 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
-            | tee build/xcodebuild-release.log | grep -E "error:|BUILD" || true
+            | tee build/xcodebuild-release.log | { grep -E "error:|BUILD" || true; }
+          test "${PIPESTATUS[0]}" -eq 0 || { echo "xcodebuild failed"; grep -E "error:" build/xcodebuild-release.log | head -40; exit 1; }
           test -d build/dd/Build/Products/Release-iphoneos/Kilowallet.app
           for l in es ca de fr it pt zh-Hans; do test -f "build/dd/Build/Products/Release-iphoneos/Kilowallet.app/$l.lproj/InfoPlist.strings"; done
           du -sh build/dd/Build/Products/Release-iphoneos/Kilowallet.app
