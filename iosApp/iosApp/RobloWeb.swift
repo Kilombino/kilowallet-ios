@@ -68,7 +68,7 @@ final class RobloPage: NSObject, IosRobloPage, WKNavigationDelegate, WKUIDelegat
                 case .success(let v):
                     if let s = v as? String { done(s) }
                     else if let v = v, JSONSerialization.isValidJSONObject(v), let d = try? JSONSerialization.data(withJSONObject: v), let s = String(data: d, encoding: .utf8) { done(s) }
-                    else { done(v.map { "\($0)" } ?? "") }
+                    else { done("\(v)") }
                 case .failure(let e): done("ERR:" + e.localizedDescription)
                 }
             }

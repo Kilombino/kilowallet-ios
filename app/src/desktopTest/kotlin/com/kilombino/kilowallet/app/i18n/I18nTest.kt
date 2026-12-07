@@ -175,6 +175,11 @@ class I18nTest {
         "🤖 ROBLO", "walletPay", "walletPayInvoice", "walletAddress", "walletInvoice", "payout", "refund",
         "roblo", "roblo-live", "roblo-escrow", "roblo-escrow-hand", "roblo-pay", "roblo-address", "Roblosats escrow",
         "Kilowallet · Roblosats", "Roblosats lock",
+        // ROBLO's regtest lab run (screenshot builds only): the lab control's protocol, never on screen.
+        "/poll", "ERR:", "ERR:12", "ERR:no Lightning", "ERR:no hold invoice on screen", "ERR:not here", "ERR:not locked in 150 s",
+        "ERR:timeout", "ERR:unknown op", "body", "bolt11", "bye", "channels", "connect", "error", "height", "held", "hello", "idle",
+        "js", "local", "log", "no ROBLO", "op", "order", "pay", "payInvoice", "peer", "pubkey", "purpose", "remote", "result",
+        "roblo-lab", "sheet", "shot", "shot-12", "type",
         "0f8fad5b-d9cb-469f-a165-70867728950e", "kilobot/24", "lnbc1200u1pdemoescrowinvoicexxxxxxxxxxxxxxxx", "aa", "12 345 sats · 12 345",
         // "Legacy" is the same word in every table but Chinese.
         "Legacy · 1… (BIP44)",
