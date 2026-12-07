@@ -68,6 +68,7 @@ fun HomeScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
     }
     if (state.locked) { LockedScreen(model, platform); return }
     if (state.roblo) platform.roblo?.let { RobloScreen(model, state, platform, it); return }
+    if (state.jam) { JamScreen(model, state, platform); return }
     val hot = state.kind == WalletKind.HOT
     // A watch-only wallet stays that: no Lightning, no Kilojoin, no Ark (it cannot sign), as on Android.
     val tab = if (hot && !state.simple) state.tab else Tab.BTC

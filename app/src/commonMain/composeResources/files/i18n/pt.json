@@ -3116,5 +3116,22 @@
 "This is a script or Taproot address, not a single-key bc1q. The round's other outputs are all single-key bc1q, so this payment output will stand out: much less privacy than a normal JoinBlaket payment.": "Este é um endereço de script ou Taproot, não um bc1q de chave única. As outras saídas da ronda são todas bc1q de chave única, por isso a saída deste pagamento vai destacar-se: muito menos privacidade do que um pagamento JoinBlaket normal.",
 "Less privacy with this address": "Menos privacidade com este endereço",
 "PAY ANYWAY": "PAGAR NA MESMA",
-"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "O JoinBlaket paga a um endereço normal (bc1q, bc1p, 1… ou 3…), não a um pagamento silencioso (sp1…) nem a um nome utilizador@domínio."
+"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "O JoinBlaket paga a um endereço normal (bc1q, bc1p, 1… ou 3…), não a um pagamento silencioso (sp1…) nem a um nome utilizador@domínio.",
+"1 round as a maker": "1 ronda como maker",
+"{0} rounds as a maker": "{0} rondas como maker",
+"A Taproot pool's outputs go to this wallet: JoinMarket's jars are native SegWit.": "As saídas de um pool Taproot vão para esta carteira: os frascos do JoinMarket são SegWit nativo.",
+"Could not reach the server.": "Não foi possível contactar o servidor.",
+"FIDELITY BONDS": "CAUÇÕES DE FIDELIDADE",
+"Fidelity bond of {0} sats is unlocked: spend or renew it from Jam": "A caução de fidelidade de {0} sats está desbloqueada: gasta-a ou renova-a no Jam",
+"Fidelity bond of {0} sats no longer counts for makers: renew it from Jam": "A caução de fidelidade de {0} sats já não conta para os makers: renova-a no Jam",
+"Fidelity bond of {0} sats unlocks in {1} days ({2})": "A caução de fidelidade de {0} sats desbloqueia-se em {1} dias ({2})",
+"IMPORT FROM JAM": "IMPORTAR DO JAM",
+"In each JoinMarket round where you were a maker: what came back to you over what you put in (the maker's fee less your part of the mining fee). Each one counts in the jar its coins came from.": "Em cada ronda do JoinMarket em que foste maker: o que te voltou acima do que puseste (a comissão do maker menos a tua parte da comissão de mineração). Cada uma conta no frasco de onde vieram as suas moedas.",
+"Not every transaction is at hand yet: ↻ to read it again.": "Ainda não estão todas as transações: ↻ para voltar a ler.",
+"Not read yet: ↻ reads it.": "Ainda não lido: ↻ lê-o.",
+"Notifications (with the balance alerts on): movements like the watch-only wallet, plus a warning 7 days before a bond unlocks, when it unlocks and when it no longer counts.": "Notificações (com os avisos de saldo ligados): movimentos como na carteira só de leitura, mais um aviso 7 dias antes de uma caução se desbloquear, quando se desbloqueia e quando deixa de contar.",
+"Reading the jars and the bonds…": "A ler os frascos e as cauções…",
+"There is no JoinMarket wallet watched on this phone.": "Não há nenhuma carteira JoinMarket vigiada neste telefone.",
+"This wallet has no keys: to spend, bonds included, use Jam.": "Esta carteira não tem chaves: para gastar, cauções incluídas, usa o Jam.",
+"Unused receive addresses of your JoinMarket wallet's first jar (Apricot), asked to the server; only native SegWit pools; your change stays in this wallet.": "Endereços de receção não usados do primeiro frasco (Apricot) da tua carteira JoinMarket, pedidos ao servidor; só pools SegWit nativo; o teu troco fica nesta carteira."
 }

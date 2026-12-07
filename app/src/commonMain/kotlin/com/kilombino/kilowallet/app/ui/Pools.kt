@@ -346,7 +346,7 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
         timesOf(st)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSoft) }
         // Where the equal outputs went (Android 1.4.0 HISTORY): the wallet and the address.
         if (st.phase == PoolSession.Phase.BROADCAST || st.phase == PoolSession.Phase.CONFIRMED) {
-            val where = if (dest == PoolDest.WATCH) "👁 watch-only wallet" else if (dest == PoolDest.PAY) "the recipients" else "🔥 hot wallet"
+            val where = when (dest) { PoolDest.WATCH -> "👁 watch-only wallet"; PoolDest.PAY -> "the recipients"; PoolDest.JAM -> "🫙 JoinMarket · Apricot"; else -> "🔥 hot wallet" }
             Text("to $where", style = MaterialTheme.typography.bodySmall, color = PoolBlue)
             if (dest != PoolDest.PAY) pools.outputAddresses(st).forEach { a ->
                 Text(shortAddress(a), style = MaterialTheme.typography.bodySmall, color = TextFaint)
@@ -547,14 +547,16 @@ private fun CoinList(pools: PoolsModel, coins: List<SpendableUtxo>?, chosen: Mut
 }
 
 @Composable
-private fun DestChooser(ui: PoolsUi, dest: PoolDest, onDest: (PoolDest) -> Unit) {
-    if (ui.watchKey == null) return
+private fun DestChooser(ui: PoolsUi, dest: PoolDest, jam: Boolean = false, onDest: (PoolDest) -> Unit) {
+    if (ui.watchKey == null && !jam) return
     SectionLabel("Your equal outputs go to")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("This wallet", dest == PoolDest.HOT) { onDest(PoolDest.HOT) }
-        Chip("Watch-only wallet", dest == PoolDest.WATCH) { onDest(PoolDest.WATCH) }
+        if (ui.watchKey != null) Chip("Watch-only wallet", dest == PoolDest.WATCH) { onDest(PoolDest.WATCH) }
+        if (jam) Chip("JoinMarket · Apricot", dest == PoolDest.JAM, JamTeal) { onDest(PoolDest.JAM) }
     }
     if (dest == PoolDest.WATCH) Explain("Unused receive addresses of the watch-only key, asked to the server; your change stays in this wallet.")
+    if (dest == PoolDest.JAM) Explain("Unused receive addresses of your JoinMarket wallet's first jar (Apricot), asked to the server; only native SegWit pools; your change stays in this wallet.")
 }
 
 // ---------------------------------------------------------------------- join
@@ -608,7 +610,7 @@ fun PoolJoinScreen(model: WalletModel, state: UiState, poolId: String) {
             }, style = MaterialTheme.typography.bodySmall, color = if (change == null) Warn else Good)
             Explain("A coin of exactly ${formatSats(min)} sats goes in with no change at all: nothing on the chain ties your outputs to it.")
         }
-        Panel { DestChooser(ui, dest) { dest = it } ; Explain("Your outputs: ${t.outputs} fresh address(es); nothing about them leaves this phone but the outputs themselves.") }
+        Panel { DestChooser(ui, dest, jam = pools.jamAvailable() && t.script == com.kilombino.kilowallet.core.kilojoin.PoolType.P2WPKH) { dest = it } ; Explain("Your outputs: ${t.outputs} fresh address(es); nothing about them leaves this phone but the outputs themselves.") }
         val total = chosen.sumOf { it.value }
         val ok = chosen.isNotEmpty() && PoolTx.change(total, t.amount, t.feeRate, chosen.size, t.script, t.outputs) != null &&
             (!t.private || password.isNotEmpty()) && ui.busy == null
@@ -798,7 +800,7 @@ fun PoolCreateScreen(model: WalletModel, state: UiState) {
                 else "${chosen.size} coin(s) · ${formatSats(total)} sats → ${outputs} × ${formatSats(amount)} + ${formatSats(change)} change · fee ${formatSats(total - ourTotal - change)}",
                 style = MaterialTheme.typography.bodySmall, color = Good)
         }
-        if (pay == null) Panel { DestChooser(ui, dest) { dest = it }; if (ui.watchKey == null) Explain("Your equal outputs go to fresh addresses of this wallet.") }
+        if (pay == null) Panel { DestChooser(ui, dest, jam = pools.jamAvailable()) { dest = it }; if (ui.watchKey == null && !pools.jamAvailable()) Explain("Your equal outputs go to fresh addresses of this wallet.") }
         error?.let { Text(reasonText(it), style = MaterialTheme.typography.bodySmall, color = Warn) }
         PrimaryButton("Open the pool with ${model.unlockName}", Modifier.fillMaxWidth(), enabled = error == null && ui.busy == null, color = PoolBlue) {
             pools.create(amount!!, feeRate!!, minPeers!!, peers!!, hours!!, maxInputs!!, outputs!!, password, chosen.toList(), dest, pay, async) { ok ->

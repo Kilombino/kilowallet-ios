@@ -3103,5 +3103,22 @@
 "This is a script or Taproot address, not a single-key bc1q. The round's other outputs are all single-key bc1q, so this payment output will stand out: much less privacy than a normal JoinBlaket payment.": "这是一个脚本或 Taproot 地址，而不是单密钥 bc1q。这一轮的其他输出都是单密钥 bc1q，因此这笔付款的输出会很显眼：隐私比普通的 JoinBlaket 付款差很多。",
 "Less privacy with this address": "使用此地址隐私较差",
 "PAY ANYWAY": "仍然支付",
-"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "JoinBlaket 支付到普通地址（bc1q、bc1p、1… 或 3…），而不是静默支付（sp1…）或 用户@域名 形式的名称。"
+"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "JoinBlaket 支付到普通地址（bc1q、bc1p、1… 或 3…），而不是静默支付（sp1…）或 用户@域名 形式的名称。",
+"1 round as a maker": "作为做市方参与 1 轮",
+"{0} rounds as a maker": "作为做市方参与 {0} 轮",
+"A Taproot pool's outputs go to this wallet: JoinMarket's jars are native SegWit.": "Taproot 池的输出会进入此钱包：JoinMarket 的罐子是原生 SegWit。",
+"Could not reach the server.": "无法连接服务器。",
+"FIDELITY BONDS": "忠诚保证金",
+"Fidelity bond of {0} sats is unlocked: spend or renew it from Jam": "{0} 聪的忠诚保证金已解锁：请在 Jam 中花费或续期",
+"Fidelity bond of {0} sats no longer counts for makers: renew it from Jam": "{0} 聪的忠诚保证金不再计入做市方：请在 Jam 中续期",
+"Fidelity bond of {0} sats unlocks in {1} days ({2})": "{0} 聪的忠诚保证金将在 {1} 天后解锁（{2}）",
+"IMPORT FROM JAM": "从 JAM 导入",
+"In each JoinMarket round where you were a maker: what came back to you over what you put in (the maker's fee less your part of the mining fee). Each one counts in the jar its coins came from.": "在你作为做市方参与的每一轮 JoinMarket 中：你拿回的超过你投入的部分（做市方手续费减去你承担的矿工费）。每一轮计入其币来源的罐子。",
+"Not every transaction is at hand yet: ↻ to read it again.": "还没有拿到全部交易：点 ↻ 重新读取。",
+"Not read yet: ↻ reads it.": "尚未读取：点 ↻ 读取。",
+"Notifications (with the balance alerts on): movements like the watch-only wallet, plus a warning 7 days before a bond unlocks, when it unlocks and when it no longer counts.": "通知（开启余额提醒时）：像只读钱包一样提醒变动，另外在保证金解锁前 7 天、解锁时以及不再计入时提醒。",
+"Reading the jars and the bonds…": "正在读取罐子和保证金…",
+"There is no JoinMarket wallet watched on this phone.": "此手机上没有关注的 JoinMarket 钱包。",
+"This wallet has no keys: to spend, bonds included, use Jam.": "此钱包没有密钥：要花费（包括保证金），请使用 Jam。",
+"Unused receive addresses of your JoinMarket wallet's first jar (Apricot), asked to the server; only native SegWit pools; your change stays in this wallet.": "你的 JoinMarket 钱包第一个罐子（Apricot）中未使用的收款地址，向服务器查询；仅限原生 SegWit 池；你的找零留在此钱包。"
 }

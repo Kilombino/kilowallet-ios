@@ -76,7 +76,8 @@ fun RobloScreen(model: WalletModel, state: UiState, platform: AppPlatform, roblo
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                WalletSwitch(state, roblo = true, onRoblo = {}, onWallet = { k -> model.closeRoblo(if (state.hotZpub != null && state.watchKey != null) k else null) }) {}
+                WalletSwitch(state, roblo = true, onRoblo = {}, onWallet = { k -> model.closeRoblo(if (state.hotZpub != null && state.watchKey != null) k else null) },
+                    onJam = { model.closeRoblo(); model.openJam() }) {}
             }
             Spacer(Modifier.width(4.dp))
             Logo(34)

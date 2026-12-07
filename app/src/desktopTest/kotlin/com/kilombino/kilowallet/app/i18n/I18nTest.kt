@@ -167,6 +167,9 @@ class I18nTest {
         "USD", "EUR", "fiat", "replace",
         // The balance unit switch (Android 1.7.0): its preference key.
         "ui.balance_btc",
+        // JAM (Android 1.7.1): its tab and kind, Jam's own names, preference keys, screenshot names and the demo export.
+        "JAM", "🫙 JM", "JoinMarket · Apricot", "🫙 JoinMarket · Apricot", "JoinMarket · 12", "kilowallet-jm:v1:…", "jam", "jam-import",
+        "jam.alerted.", "jam.conftime.", "jam.used.", "aa121212", "bc1q", "ef",
         // How far addresses were handed out (Android 1.7.1, #9): its preference key.
         "used_top.",
         // Kiloswap (Android 1.7.0): the demo swap's made-up values, its screenshot name, the Keychain key and a JSON field, and the row's symbols.
@@ -253,7 +256,7 @@ class I18nTest {
         Regex("""(12 345 · )?12(/12 345)? conf"""), Regex(""" · 12/12 345 conf"""), Regex("""\d{4}-\d\d-\d\dT[0-9:]+"""),
         Regex("""[?=+]? ?12( 345)?( sats| sat/vB| BTC( \(XBT\))?)?( · 12 345 sat/vB)?"""), // amounts and rates
         Regex("""m/.*"""), Regex("""pin\..*"""), Regex("""mempool\.kilombino\.com/tx/.*"""), Regex("""bc1q[a-z0-9]{30,}"""),
-        Regex(""".*kilombino\.com:17717"""), Regex("""kilojoin\..*"""),
+        Regex(""".*kilombino\.com:17717"""), Regex("""kilojoin\..*"""), Regex("""kilowallet-jm:v1:\{.*"""),
         // What the screenshot runs print to the CI log.
         Regex("""KW .*"""),
     )

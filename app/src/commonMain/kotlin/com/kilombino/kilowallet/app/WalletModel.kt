@@ -147,6 +147,8 @@ data class UiState(
     val receiveTaproot: Boolean = false,
     /** 🤖 ROBLO (the Roblosats client) is on screen; never kept across starts (Face ID opens it). */
     val roblo: Boolean = false,
+    /** 🫙 JM (the JoinMarket wallet, read-only) is on screen. */
+    val jam: Boolean = false,
 ) {
     /** One XBT in [fiat], or null (off, or no price yet). */
     val perCoin: Double? get() = if (fiat == Fiat.OFF) null else market?.xbtIn(fiat)
@@ -260,6 +262,8 @@ class WalletModel(private val platform: AppPlatform) {
     /** Roblosats' hold invoices paid with the node, kept and followed to their end (ROBLO tab). */
     val robloLn: RobloLnModel? = platform.roblo?.let { RobloLnModel(platform, lightning, it.holds) }
     val ark = ArkModel(platform)
+    /** 🫙 JM: the JoinMarket (Jam) wallet, read-only, through the wallet's Electrum server. */
+    val jam = JamModel(platform, scanner, { _state.value.let { it.endpoint to it.pinned } }, { _state.value.gapLimit })
     /**
      * Kiloswap (Android 1.7.0): Lightning → on-chain. Its lockup and claim are looked up on the
      * Electrum server (it asks about Kiloswap's script, which a node's watch-only wallet doesn't know).
@@ -303,6 +307,14 @@ class WalletModel(private val platform: AppPlatform) {
         const val K_MARKET = "market.json"
         const val K_MARKET_AT = "market.fetched"
         /** Screenshot mode's price: no network, the same figures every run. */
+        /** Screenshots: Jam's export of "abandon … about" (JoinMarket-NG's zpubs) with one bond (Android's JoinMarketTest). */
+        const val DEMO_JAM = "kilowallet-jm:v1:{\"n\":\"mainnet\",\"x\":[" +
+            "\"zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs\"," +
+            "\"zpub6rFR7y4Q2AijF6Gk1bofHLs1d66hKFamhXWdWBup1Em25wfabZqkDqvaieV63fDQFaYmaatCG7jVNUpUiM2hAMo6SAVHcrUpSnHDpNzucB7\"," +
+            "\"zpub6rFR7y4Q2AijHxf5H8YD9SZ1S1hrLi3PmbR9iJeVVZSJmK8R86EPCwBhyTaycoeXEVqLigViktQUy2tt3yLnvcZ7BcXz9QxHrLjaTeJn3xL\"," +
+            "\"zpub6rFR7y4Q2AijKtJ66XKz29oDCtvXLTHgJ71fjNCS5kWGi97AcTfHkPPxL9GNPzR2TaqfcJx2WrcfQEHCjx7LcJz3jwwvQm4D1fcW7aiGxfT\"," +
+            "\"zpub6rFR7y4Q2AijM8GBWicX3FmPEK8juiGC1TueN7qQzGFLTKQbFrQsgBwrco3DgKidS4DwYUC12UULUux5XvPtgzmy1HoDpDhGABnnEyBQzsL\"]," +
+            "\"b\":[[82,1793491200]]}"
         const val DEMO_MARKET = """{"xbtUsd":360.0,"xbtEur":321.5,"fiatPerUsd":{"EUR":0.893,"GBP":0.748,"JPY":156.8}}"""
         fun pinKey(e: NodeEndpoint) = "pin.${e.host}:${e.port}"
     }
@@ -526,11 +538,19 @@ class WalletModel(private val platform: AppPlatform) {
     /** 🤖 ROBLO: Face ID first, as for the wallets (Android: the fingerprint). */
     fun openRoblo() {
         if (platform.roblo == null) return
-        if (platform.demoScreen != null || !platform.seeds.hasSeed()) { _state.update { it.copy(roblo = true) }; return }
+        if (platform.demoScreen != null || !platform.seeds.hasSeed()) { _state.update { it.copy(roblo = true, jam = false) }; return }
         platform.seeds.load(I18n.tr("Open Roblosats")) { secret, error ->
             if (secret == null) { say(error ?: "Not unlocked."); return@load }
-            _state.update { it.copy(roblo = true) }
+            _state.update { it.copy(roblo = true, jam = false) }
         }
+    }
+
+    /** 🫙 JM on screen (the import dialog first when no JoinMarket wallet is watched yet). */
+    fun openJam() { _state.update { it.copy(jam = true, roblo = false) }; jam.refresh() }
+
+    fun closeJam(kind: WalletKind? = null) {
+        _state.update { it.copy(jam = false) }
+        if (kind != null && kind != _state.value.kind) switchWallet(kind)
     }
 
     /** Back from ROBLO to a wallet ([kind]; the one under it when null). */
@@ -1417,6 +1437,26 @@ class WalletModel(private val platform: AppPlatform) {
                             note = "waiting for the lockup to confirm")))
                         lightning.setDemo(demoLightning("ln-running"))
                         selectTab(Tab.LIGHTNING); platform.markReady(screen)
+                    }
+                    "jam", "jam-import" -> {
+                        // A made-up JoinMarket wallet ("abandon … about"'s jars, the bond of Android's test, two rounds as a maker): nothing is read.
+                        if (screen == "jam") {
+                            val e = com.kilombino.kilowallet.core.jam.JoinMarket.parse(DEMO_JAM)
+                            val s = com.kilombino.kilowallet.core.jam.JoinMarket.bondScripts(e).first()
+                            fun row(jar: Int, ch: Int, i: Int, c: Long) = com.kilombino.kilowallet.core.jam.JamWallet.Row(jar, ch, i, "bc1q" + "x".repeat(38), "m/84'/0'/$jar'/$ch/$i", "aa$jar$ch$i", c, 0, 1)
+                            val rows = listOf(row(0, 0, 0, 1_250_000), row(0, 1, 3, 48_310), row(1, 0, 2, 2_000_000), row(2, 0, 0, 500_000))
+                            val coins = rows.map { com.kilombino.kilowallet.core.jam.JamWallet.Coin("ab".repeat(32), it.index, it.confirmed, it.address, it.path, it.jar, it.chainIndex, 120, false) }
+                            val earn = com.kilombino.kilowallet.core.jam.JamWallet.Earnings(listOf(
+                                com.kilombino.kilowallet.core.jam.JamWallet.MakerJoin("cd".repeat(32), 412, 0, 2_000_000, 6, 40, false),
+                                com.kilombino.kilowallet.core.jam.JamWallet.MakerJoin("ef".repeat(32), 188, 1, 500_000, 4, 12, false)))
+                            val moves = listOf(com.kilombino.kilowallet.core.jam.JamWallet.Movement("cd".repeat(32), 985_000, 40, mapOf(0 to 412L - 2_000_000, 1 to 2_000_000L)),
+                                com.kilombino.kilowallet.core.jam.JamWallet.Movement("12".repeat(32), 984_000, 1040, mapOf(0 to 3_298_310L)))
+                            val bond = com.kilombino.kilowallet.core.jam.JoinMarket.BondState(s, value = 5_000_000, txid = "34".repeat(32) + ":0", height = 980_000,
+                                confirmationTime = 1_780_000_000L, everUsed = true)
+                            jam.setDemo(com.kilombino.kilowallet.core.jam.JamWallet.Look(985_039, rows, moves, listOf(bond), coins, true, earn), e)
+                        }
+                        openJam()
+                        delay(2_000); platform.markReady(screen)
                     }
                     "roblo-lab" -> {
                         // A whole trade on the Roblosats regtest lab (KW_LAB, Debug builds only): the node on

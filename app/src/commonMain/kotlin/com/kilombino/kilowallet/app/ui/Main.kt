@@ -49,7 +49,7 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
     var askSwitch by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            WalletSwitch(state, roblo = platform.roblo != null, onRoblo = { model.openRoblo() }) {
+            WalletSwitch(state, roblo = platform.roblo != null, onRoblo = { model.openRoblo() }, onJam = { model.openJam() }) {
                 val other = if (state.kind == WalletKind.HOT) WalletKind.WATCH else WalletKind.HOT
                 if (state.hasBoth) model.switchWallet(other) else askSwitch = true
             }
@@ -90,14 +90,14 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
 }
 
 /**
- * 🔥 HOT | 👁 WATCH (| 🤖 ROBLO): the one on screen says its name, the others only their emoji
+ * 🔥 HOT | 👁 WATCH | 🫙 JM (| 🤖 ROBLO): the one on screen says its name, the others only their emoji
  * (Android `WalletModeSwitch`). [onOther]: the other wallet; from ROBLO, back to the wallet tapped.
  */
 @Composable
 internal fun WalletSwitch(state: UiState, roblo: Boolean = false, onRoblo: () -> Unit = {}, onWallet: ((WalletKind) -> Unit)? = null,
-                          onOther: () -> Unit) {
-    val hotOn = !state.roblo && state.kind == WalletKind.HOT
-    val watchOn = !state.roblo && state.kind != WalletKind.HOT
+                          onJam: (() -> Unit)? = null, onOther: () -> Unit) {
+    val hotOn = !state.roblo && !state.jam && state.kind == WalletKind.HOT
+    val watchOn = !state.roblo && !state.jam && state.kind != WalletKind.HOT
     Row(Modifier.clip(RoundedCornerShape(10.dp)).background(PanelSoft).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         @Composable fun seg(label: String, on: Boolean, color: Color, tap: () -> Unit) = Text(if (on) label else label.substringBefore(' '),
@@ -108,6 +108,7 @@ internal fun WalletSwitch(state: UiState, roblo: Boolean = false, onRoblo: () ->
         val wallet = { k: WalletKind -> if (onWallet != null) onWallet(k) else onOther() }
         seg("🔥 HOT", hotOn, Purple) { wallet(WalletKind.HOT) }
         seg("👁 WATCH", watchOn, Purple) { wallet(WalletKind.WATCH) }
+        if (onJam != null) seg("🫙 JM", state.jam && !state.roblo, JamTeal) { onJam() }
         if (roblo) seg("🤖 ROBLO", state.roblo, RobloAccent) { onRoblo() }
     }
 }
