@@ -225,7 +225,17 @@ internal suspend fun robloLnReady(model: WalletModel, timeoutMs: Long = 180_000)
     if (!ln.available) return "This Kilowallet has no Lightning node."
     if (!ln.enabled()) return "Lightning is off in this Kilowallet (turn it on in the LIGHTNING tab)."
     if (ln.status.value !is LightningModel.Status.Running) ln.resume()
-    val st = withTimeoutOrNull(timeoutMs) { ln.status.first { it is LightningModel.Status.Running || it is LightningModel.Status.Failed } }
+    // The status moves on only when the node is read again (the LIGHTNING tab does it while shown;
+    // ROBLO may be open without it): read every 2 s while waiting (Android's awaitReady).
+    val st = withTimeoutOrNull(timeoutMs) {
+        while (true) {
+            val s = ln.status.value
+            if (s is LightningModel.Status.Running || s is LightningModel.Status.Failed) return@withTimeoutOrNull s
+            runCatching { ln.refresh() }
+            delay(2_000)
+        }
+        @Suppress("UNREACHABLE_CODE") null
+    }
     return when (st) {
         is LightningModel.Status.Running -> null
         is LightningModel.Status.Failed -> st.message

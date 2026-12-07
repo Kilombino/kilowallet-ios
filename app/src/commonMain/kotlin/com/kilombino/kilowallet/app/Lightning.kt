@@ -272,7 +272,7 @@ class LightningModel(private val platform: AppPlatform) {
                     // The same words may have run a node before: without a birthday from a backup
                     // file, the wallet looks from the chain's activation, so no coin of that node is missed.
                     val birthday = pref("birthday")?.toLongOrNull()?.takeIf { it > 0 } ?: activationTime
-                    Lnd.initWallet(password(), LnSeed.masterXprv(bip39Seed, regtest = Lnd.lab != null), if (Lnd.lab != null) 0 else birthday, stagedScb())
+                    Lnd.initWallet(password(), LnSeed.masterXprv(bip39Seed, regtest = Lnd.lab != null), if (Lnd.lab != null) Lnd.host.nowSeconds() - 6 * 3600 else birthday, stagedScb())
                     setPref("birthday", birthday.toString()); setPref("restore_scb", null)
                 }
             }

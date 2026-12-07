@@ -65,7 +65,7 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
     /** The node is up: each held payment not followed yet is followed to its end. */
     @OptIn(kotlin.time.ExperimentalTime::class)
     fun resume() {
-        if (lightning.status.value !is LightningModel.Status.Running) return
+        if (!Lnd.running) return
         for (h in holds.held()) {
             if (!start(h.hash)) continue
             scope.launch { ended(h.hash, runCatching { Lnd.trackHold(h.hash) }.exceptionOrNull()) }

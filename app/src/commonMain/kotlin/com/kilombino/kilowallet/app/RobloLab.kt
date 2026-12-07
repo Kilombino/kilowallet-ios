@@ -66,6 +66,7 @@ class RobloLab(private val model: WalletModel, private val platform: AppPlatform
     }
 
     private suspend fun lnInfo(): String = withContext(ioDispatcher) {
+        runCatching { model.lightning.refresh() }
         val st = model.lightning.status.value
         val info = runCatching { Lnd.info() }.getOrNull()
         val ch = runCatching { Lnd.channels() }.getOrDefault(emptyList())
