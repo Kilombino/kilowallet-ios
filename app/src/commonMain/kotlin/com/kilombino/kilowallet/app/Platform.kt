@@ -106,6 +106,10 @@ interface RobloPlatform {
     fun navigate(navigation: String) {}
     /** The notice the user tapped to open the app ({path, robot}), once; null when none. */
     fun takeTapped(): String? = null
+    /** Screenshot runs on the regtest lab only: [body] as an async function in the page, its result as text. */
+    fun evalAsync(body: String, done: (String) -> Unit) = done("ERR:not here")
+    /** Screenshot runs on the regtest lab only: a POST to the lab's control, its answer (null: not reached). */
+    fun labHttp(path: String, body: String): String? = null
 }
 
 interface AppPlatform {

@@ -60,6 +60,21 @@ final class RobloPage: NSObject, IosRobloPage, WKNavigationDelegate, WKUIDelegat
         DispatchQueue.main.async { [weak self] in self?.web.evaluateJavaScript(js, completionHandler: nil) }
     }
 
+    func evaluateAsync(body: String, done: @escaping (String) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { done("ERR:no page"); return }
+            self.web.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let v):
+                    if let s = v as? String { done(s) }
+                    else if let v = v, JSONSerialization.isValidJSONObject(v), let d = try? JSONSerialization.data(withJSONObject: v), let s = String(data: d, encoding: .utf8) { done(s) }
+                    else { done(v.map { "\($0)" } ?? "") }
+                case .failure(let e): done("ERR:" + e.localizedDescription)
+                }
+            }
+        }
+    }
+
     func reload() {
         DispatchQueue.main.async { [weak self] in
             self?.web.load(URLRequest(url: RobloPage.start))

@@ -5,7 +5,7 @@ import KilowalletApp
 /// Hosts the Compose UI (shared Kotlin, `app/src/commonMain`) and hands it the Swift services.
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController(bridge: Bridge.shared, demo: Self.demoScreen())
+        MainViewControllerKt.MainViewController(bridge: Bridge.shared, demo: Self.demoScreen(), lab: Self.lab())
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
@@ -16,6 +16,16 @@ struct ComposeView: UIViewControllerRepresentable {
     static func demoScreen() -> String? {
         #if DEBUG
         if let s = ProcessInfo.processInfo.environment["KW_DEMO"], !s.isEmpty { return s }
+        #endif
+        return nil
+    }
+}
+
+extension ComposeView {
+    /** The Roblosats regtest lab for a screenshot run (`KW_LAB`, JSON), Debug builds only: never in Release. */
+    static func lab() -> String? {
+        #if DEBUG
+        if let s = ProcessInfo.processInfo.environment["KW_LAB"], !s.isEmpty { return s }
         #endif
         return nil
     }

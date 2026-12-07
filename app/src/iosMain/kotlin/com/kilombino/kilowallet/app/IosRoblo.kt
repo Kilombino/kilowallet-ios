@@ -32,7 +32,7 @@ import platform.Foundation.NSUserDefaults
  * [RobloBridge]: storage sealed under a Keychain key, every request through Kilowallet's Tor on a
  * circuit per robot (Network.framework through Arti's SOCKS port, iOS 17 or later).
  */
-class IosRoblo(private val bridge: IosBridge, private val demo: String?) : RobloPlatform {
+class IosRoblo(private val bridge: IosBridge, private val demo: String?, private val lab: Map<String, String>? = null) : RobloPlatform {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val logs = ArrayDeque<String>()
     private var page: IosRobloPage? = null
@@ -144,7 +144,22 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
         logs.addLast(l)
     }
 
-    private val net = RobloNet(clearnet = { store.clearnet() }, clearnetHosts = { store.clearnetHosts() })
+    private val net = RobloNet(clearnet = { store.clearnet() }, clearnetHosts = { store.clearnetHosts() },
+        lab = lab?.let { l -> mapOf((l["kilobot"] ?: "") to (l["onion"] ?: "")) } ?: emptyMap())
+
+    override fun evalAsync(body: String, done: (String) -> Unit) { page?.evaluateAsync(body, done) ?: done("ERR:no page") }
+
+    /** The lab's control (http on its onion, port 8080), through Tor: the screenshot run's lab driver. */
+    override fun labHttp(path: String, body: String): String? {
+        val onion = lab?.get("onion") ?: return null
+        val port = kotlinx.coroutines.runBlocking { Tor.startAndWait(120_000) } ?: return null
+        val u = RobloNet.parse("http://$onion:8080$path") ?: return null
+        return runCatching {
+            val raw = transport.exchange(u, port, "roblo:lab-control",
+                com.kilombino.kilowallet.core.roblo.HttpRaw.request("POST", u, mapOf("Content-Type" to "application/json"), body.encodeToByteArray()))
+            com.kilombino.kilowallet.core.roblo.HttpRaw.parse(raw).text()
+        }.getOrNull()
+    }
 
     private val transport = object : RobloBridge.Transport {
         override suspend fun torPort(): Int? = if (!Tor.available) null else Tor.startAndWait(120_000)
@@ -216,7 +231,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?) : Roblo
     private fun obtain(): IosRobloPage? {
         idle?.cancel(); idle = null
         page?.let { return it }
-        if (demo == "roblo-live" || demo == null) scope.launch(Dispatchers.Default) { runCatching { Tor.startAndWait(120_000) } }
+        if (demo == "roblo-live" || demo == null || lab != null) scope.launch(Dispatchers.Default) { runCatching { Tor.startAndWait(120_000) } }
         val b = RobloBridge(Host(), store, net, transport)
         val p = bridge.robloOpen(b.script(), RobloBridge.userAgent(bridge.appVersion().substringBefore(' ')), RobloBridge.CSP, listener) ?: return null
         robloBridge = b

@@ -43,7 +43,16 @@ object Lnd {
     /** BLAKE2b fee estimates in LND's fee.url format, from Kilombino's node. */
     const val FEE_URL = "https://nodex.kilombino.com/data/lnd-fees.json"
 
-    private const val LOG = "logs/bitcoin/mainnet/lnd.log"
+    /**
+     * The Roblosats regtest lab (screenshot builds only, KW_LAB; Android's labRegtest): LND on
+     * regtest with BLAKE2b from [activation], its chain from the lab's bitcoind ([btcPeer], an onion
+     * reached through Tor), and the lab coordinator's node ([coordPubkey]@[coordHost]) as its peer.
+     * Null in every normal run.
+     */
+    data class Lab(val btcPeer: String, val coordPubkey: String, val coordHost: String, val activation: Int = 300)
+    @kotlin.concurrent.Volatile var lab: Lab? = null
+
+    private val LOG get() = "logs/bitcoin/${if (lab != null) "regtest" else "mainnet"}/lnd.log"
     private fun path(rel: String) = host.dir.trimEnd('/') + "/" + rel
 
     @Volatile var running = false
@@ -69,24 +78,34 @@ object Lnd {
             appendLine("nobootstrap=true")
             // Channels up to 0.5 BTC can be opened to this wallet.
             appendLine("maxchansize=50000000")
+            val lab = lab
             appendLine("[Bitcoin]")
-            appendLine("bitcoin.mainnet=true")
+            if (lab != null) {
+                appendLine("bitcoin.regtest=true")
+                appendLine("bitcoin.blake2b-activation-height=${lab.activation}")
+                appendLine("bitcoin.defaultchanconfs=1")
+            } else appendLine("bitcoin.mainnet=true")
             appendLine("bitcoin.node=neutrino")
             appendLine("[neutrino]")
+            if (lab != null) appendLine("neutrino.connect=${lab.btcPeer}")
             // Go's resolver finds no DNS server on Android (there is no /etc/resolv.conf), so a
             // peer given by name never connects: the app resolves names here, keeping the name too.
-            resolved(peers).forEach { appendLine("neutrino.connect=$it") }
+            else resolved(peers).forEach { appendLine("neutrino.connect=$it") }
             // Room for every peer given: with fewer slots it drops and redials one every few seconds.
             appendLine("neutrino.maxpeers=${maxOf(4, peers.size + 2)}")
-            appendLine("[fee]")
-            appendLine("fee.url=$FEE_URL")
+            if (lab == null) {
+                appendLine("[fee]")
+                appendLine("fee.url=$FEE_URL")
+            }
             appendLine("[protocol]")
             appendLine("protocol.wumbo-channels=true")
             // Channels can take more funds or give some back without closing (BOLT 2 splicing).
             // From the first start with it the channel database can't go back to a build without it.
             appendLine("protocol.splice=true")
-            appendLine("[wtclient]")
-            appendLine("wtclient.active=true")
+            if (lab == null) {
+                appendLine("[wtclient]")
+                appendLine("wtclient.active=true")
+            }
             // Blinded paths to this phone (its BOLT 12 offers and their invoices) may start at the
             // phone itself, not only at a peer: the peer it has a channel with (Kilombino's node)
             // can then pay it too, instead of having to go through itself twice.
@@ -96,7 +115,7 @@ object Lnd {
                 appendLine("[tor]")
                 appendLine("tor.active=true")
                 appendLine("tor.socks=127.0.0.1:$torSocks")
-                appendLine("tor.skip-proxy-for-clearnet-targets=true")
+                if (lab == null) appendLine("tor.skip-proxy-for-clearnet-targets=true")
             }
         }
         host.writeText(path("lnd.conf"), conf)

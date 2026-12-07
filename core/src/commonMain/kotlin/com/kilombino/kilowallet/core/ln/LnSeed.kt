@@ -18,11 +18,12 @@ object LnSeed {
     private const val TAG = "Kilowallet Lightning v1"
 
     /** The node's BIP-32 master key (mainnet xprv, depth 0), from the BIP-39 seed bytes. */
-    fun masterXprv(bip39Seed: ByteArray): String {
+    fun masterXprv(bip39Seed: ByteArray, regtest: Boolean = false): String {
         val i = Hashes.hmacSha512(TAG.encodeToByteArray(), bip39Seed)
         require(Ec.isValidSecret(i.copyOfRange(0, 32))) { "invalid Lightning master key" }
         val out = ByteArray(78)
-        byteArrayOf(0x04, 0x88.toByte(), 0xAD.toByte(), 0xE4.toByte()).copyInto(out, 0)
+        // xprv; tprv only for the regtest lab of a screenshot build (Lnd.lab)
+        (if (regtest) byteArrayOf(0x04, 0x35, 0x83.toByte(), 0x94.toByte()) else byteArrayOf(0x04, 0x88.toByte(), 0xAD.toByte(), 0xE4.toByte())).copyInto(out, 0)
         // depth 0, parent fingerprint 0, child number 0 (bytes 4..12 stay zero)
         i.copyInto(out, 13, 32, 64)            // chain code
         out[45] = 0

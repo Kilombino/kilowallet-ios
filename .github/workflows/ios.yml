@@ -10,6 +10,10 @@ on:
         description: "Screenshots to take (space separated; empty: all)"
         required: false
         default: ""
+      lab:
+        description: "The Roblosats regtest lab for the roblo-lab screenshot (JSON; empty: none)"
+        required: false
+        default: ""
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -78,6 +82,7 @@ jobs:
       - name: Boot a simulator, launch the app and take screenshots
         env:
           KW_SCREENS: ${{ github.event.inputs.screens }}
+          KW_LAB: ${{ github.event.inputs.lab }}
         run: ./scripts/ci-screenshots.sh build/dd/Build/Products/Debug-iphonesimulator/Kilowallet.app screenshots
 
       - uses: actions/upload-artifact@v4
@@ -139,6 +144,9 @@ jobs:
           test -d build/dd/Build/Products/Release-iphoneos/Kilowallet.app
           for l in es ca de fr it pt zh-Hans; do test -f "build/dd/Build/Products/Release-iphoneos/Kilowallet.app/$l.lproj/InfoPlist.strings"; done
           du -sh build/dd/Build/Products/Release-iphoneos/Kilowallet.app
+          # Screenshot and lab modes are Debug only: their switches must not be in the Release app.
+          if strings build/dd/Build/Products/Release-iphoneos/Kilowallet.app/Kilowallet | grep -E "^(KW_DEMO|KW_LAB)$"; then echo "a Debug-only switch is in the Release build"; exit 1; fi
+          echo "Release build: no KW_DEMO / KW_LAB"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

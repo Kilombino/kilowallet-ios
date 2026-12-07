@@ -246,7 +246,8 @@ class RobloBridge(
         }
     }
 
-    private suspend fun http(method: String, url: String, headers: Map<String, String>, body: ByteArray?, userChosen: Boolean = false): HttpRaw.Response {
+    private suspend fun http(method: String, original: String, headers: Map<String, String>, body: ByteArray?, userChosen: Boolean = false): HttpRaw.Response {
+        val url = net.rewrite(original)
         val route = net.route(url, RobloNet.isolationKey(url, headers), userChosen)
         if (route is RobloNet.Route.Refused) error(route.why)
         val u = RobloNet.parse(url) ?: error("bad address")
@@ -277,14 +278,15 @@ class RobloBridge(
 
     private fun openWS(uuid: String, path: String) {
         if (!validUuid(uuid)) return
-        val route = net.route(path, RobloNet.isolationKey(path, emptyMap()))
+        val target = net.rewrite(path)
+        val route = net.route(target, RobloNet.isolationKey(target, emptyMap()))
         if (route is RobloNet.Route.Refused) { reject(uuid, "Invalid URL"); return }
         if (synchronizedSize() >= MAX_SOCKETS) { reject(uuid, "Too many connections"); return }
         scope.launch {
             var me: Socket? = null
             try {
                 val (port, iso) = socks(route)
-                val s = transport.openWs(path, port, iso,
+                val s = transport.openWs(target, port, iso,
                     onText = { m -> if (current(path) === me) onWs("onWSMessage", path, m) },
                     onClosed = { err ->
                         // Only the socket still current for its address removes itself and tells the page

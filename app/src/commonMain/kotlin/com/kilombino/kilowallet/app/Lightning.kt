@@ -272,7 +272,7 @@ class LightningModel(private val platform: AppPlatform) {
                     // The same words may have run a node before: without a birthday from a backup
                     // file, the wallet looks from the chain's activation, so no coin of that node is missed.
                     val birthday = pref("birthday")?.toLongOrNull()?.takeIf { it > 0 } ?: activationTime
-                    Lnd.initWallet(password(), LnSeed.masterXprv(bip39Seed), birthday, stagedScb())
+                    Lnd.initWallet(password(), LnSeed.masterXprv(bip39Seed, regtest = Lnd.lab != null), if (Lnd.lab != null) 0 else birthday, stagedScb())
                     setPref("birthday", birthday.toString()); setPref("restore_scb", null)
                 }
             }
@@ -374,6 +374,12 @@ class LightningModel(private val platform: AppPlatform) {
      * and LND's start waits on that same lock), then a link to Kilombino's node.
      */
     private suspend fun link(peers: Int) {
+        // The regtest lab: its coordinator's node instead of Kilombino's, no watchtower.
+        Lnd.lab?.let { l ->
+            if (peers > 0) { linked = true; return }
+            runCatching { Lnd.connect(l.coordPubkey, l.coordHost) }.onSuccess { linked = true }
+            return
+        }
         if (torOn && !towerAdded && (peers > 0 || linked)) addTowerOnce()
         if (peers > 0) { linked = true; return }
         val now = Lnd.host.nowSeconds()

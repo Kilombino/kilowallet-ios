@@ -19,7 +19,20 @@ class RobloNet(
     private val clearnetHosts: () -> Set<String> = { emptySet() },
     /** A test build against the regtest lab: nothing but the lab (this machine or its network) is reachable. */
     private val labOnly: Boolean = false,
+    /**
+     * The regtest lab of a screenshot build (KW_LAB): a coordinator's host → the lab's onion. The
+     * client's requests to that coordinator go to the lab instead, and nothing else is reachable.
+     */
+    private val lab: Map<String, String> = emptyMap(),
 ) {
+    /** [url] with a lab coordinator's host replaced by the lab's onion (unchanged outside the lab). */
+    fun rewrite(url: String): String {
+        if (lab.isEmpty()) return url
+        val u = parse(url) ?: return url
+        val to = lab[u.host] ?: return url
+        return url.replaceFirst(u.host, to)
+    }
+
     sealed class Route {
         object Direct : Route()
         data class Tor(val isolation: String) : Route()
@@ -35,6 +48,7 @@ class RobloNet(
         val u = parse(url) ?: return Route.Refused("bad address")
         if (u.scheme !in setOf("http", "https", "ws", "wss")) return Route.Refused("only http(s) and ws(s)")
         if (labOnly) return if (isLocal(u.host)) Route.Direct else Route.Refused("lab build: only the lab is reachable")
+        if (lab.isNotEmpty()) return if (u.host in lab.values) Route.Tor(isolation(isolationKey)) else Route.Refused("lab build: only the lab is reachable")
         if (u.host.endsWith(".onion")) return Route.Tor(isolation(isolationKey))
         if (isLocal(u.host)) return if (userChosen) Route.Direct else Route.Refused("local addresses are not reachable from Roblosats")
         return if (clearnet() && u.host in clearnetHosts()) Route.Direct else Route.Tor(isolation(isolationKey))

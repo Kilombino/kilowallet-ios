@@ -22,7 +22,18 @@ import platform.Foundation.NSData
 import platform.Foundation.NSUserDefaults
 import platform.posix.memcpy
 
-class IosPlatform(private val bridge: IosBridge, override val demoScreen: String?) : AppPlatform {
+class IosPlatform(private val bridge: IosBridge, override val demoScreen: String?, labJson: String? = null) : AppPlatform {
+
+    /**
+     * The Roblosats regtest lab of a screenshot run (KW_LAB, Debug builds only): {"onion": the lab's
+     * onion (coordinator on 80, bitcoind P2P on 29444, the coordinator's node on 9735, the lab's
+     * control on 8080), "kilobot": the coordinator host it stands in for, "coord": its node's pubkey}.
+     */
+    val lab: Map<String, String>? = labJson?.takeIf { demoScreen?.startsWith("roblo-lab") == true }?.let { j ->
+        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(j).let { it as kotlinx.serialization.json.JsonObject }
+            .mapValues { (_, v) -> (v as kotlinx.serialization.json.JsonPrimitive).content } }.getOrNull()
+    }
+
 
     override val seeds: SeedStore = if (demoScreen != null) MemorySeedStore() else object : SeedStore {
         override fun hasSeed() = bridge.keychainHas()
@@ -41,8 +52,9 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
     }
 
     init {
+        lab?.let { l -> com.kilombino.kilowallet.core.ln.Lnd.lab = com.kilombino.kilowallet.core.ln.Lnd.Lab("${l["onion"]}:29444", l["coord"] ?: "", "${l["onion"]}:9735") }
         // Tor when the app was built with Arti; screenshot demos only for the live ones.
-        if (bridge.torAvailable() && (demoScreen == null || demoScreen in TOR_DEMOS)) {
+        if (bridge.torAvailable() && (demoScreen == null || demoScreen in TOR_DEMOS || lab != null)) {
             val t = IosTor(bridge)
             Tor.host = t.host
             Tor.engine = t.engine
@@ -170,11 +182,11 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
      * start ("ln-live"), with a throwaway wallet and the password kept in memory.
      */
     override val lightning: LightningPlatform? =
-        if (bridge.lndAvailable() && (demoScreen == null || demoScreen == "ln-live")) IosLightning(bridge, memoryPassword = demoScreen != null) else null
+        if (bridge.lndAvailable() && (demoScreen == null || demoScreen == "ln-live" || lab != null)) IosLightning(bridge, memoryPassword = demoScreen != null) else null
 
     /** Ark when the app was built with the engine; screenshot demos only for the live start ("ark-live"). */
     /** 🤖 ROBLO: iOS 17 or later with the client bundled (roblo-client/CLIENT). */
-    override val roblo: RobloPlatform? = if (bridge.robloAvailable()) IosRoblo(bridge, demoScreen) else null
+    override val roblo: RobloPlatform? = if (bridge.robloAvailable()) IosRoblo(bridge, demoScreen, lab) else null
 
     override val ark: ArkPlatform? =
         if (bridge.arkAvailable() && (demoScreen == null || demoScreen == "ark-live")) IosArk(bridge, prefs, memoryWords = demoScreen != null) else null

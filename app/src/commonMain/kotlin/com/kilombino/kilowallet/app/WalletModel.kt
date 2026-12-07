@@ -1380,6 +1380,19 @@ class WalletModel(private val platform: AppPlatform) {
                         lightning.setDemo(demoLightning("ln-running"))
                         selectTab(Tab.LIGHTNING); platform.markReady(screen)
                     }
+                    "roblo-lab" -> {
+                        // A whole trade on the Roblosats regtest lab (KW_LAB, Debug builds only): the node on
+                        // regtest from the throwaway words, ROBLO open, then the lab's control drives each step.
+                        launch {
+                            runCatching {
+                                val seed = withContext(Dispatchers.Default) { Bip39.toSeed(words, "") }
+                                withContext(Dispatchers.Default) { lightning.enable(seed) }
+                            }.onFailure { println("KW roblo-lab: node: ${it.message}") }
+                            openRoblo()
+                            delay(5_000)
+                            runCatching { RobloLab(this@WalletModel, platform).run() }.onFailure { println("KW roblo-lab: ${it.message}") }
+                        }
+                    }
                     "roblo", "roblo-live" -> openRoblo() // the platform marks it ready once the client has loaded
                     "roblo-escrow", "roblo-escrow-hand", "roblo-pay", "roblo-address" -> {
                         // The page's wallet requests as the client makes them (made up: nothing is paid or handed out).

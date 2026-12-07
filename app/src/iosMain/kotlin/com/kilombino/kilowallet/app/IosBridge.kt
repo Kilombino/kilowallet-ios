@@ -183,6 +183,8 @@ interface IosRobloListener {
 interface IosRobloPage {
     fun view(): UIView
     fun evaluate(js: String)
+    /** Runs [body] as an async function in the page (callAsyncJavaScript) and calls back with its result as text, or "ERR:" and why. */
+    fun evaluateAsync(body: String, done: (String) -> Unit)
     fun reload()
     fun close()
 }

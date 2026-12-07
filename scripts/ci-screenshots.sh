@@ -36,7 +36,7 @@ for screen in $SCREENS; do
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   rm -f "$DATA/Documents/kw-ready-$base"
-  SIMCTL_CHILD_KW_DEMO="$screen" xcrun simctl launch --console-pty "$UDID" "$BUNDLE" > "screenshots-logs/$name.log" 2>&1 &
+  SIMCTL_CHILD_KW_LAB="${KW_LAB:-}" SIMCTL_CHILD_KW_DEMO="$screen" xcrun simctl launch --console-pty "$UDID" "$BUNDLE" > "screenshots-logs/$name.log" 2>&1 &
   LP=$!
   limit=20; { [ "$base" = home ] || [ "$base" = simple ] || [ "$base" = immature ]; } && limit=150
   case "$base" in pool*) limit=90 ;; esac
@@ -51,8 +51,14 @@ for screen in $SCREENS; do
   [ "$base" = jb-live ] && limit=600
   # ROBLO: the bundled Roblosats client in its web view; the live one reaches the coordinators through the real Tor.
   case "$base" in roblo|roblo-escrow*|roblo-pay) limit=60 ;; roblo-address) limit=120 ;; roblo-live) limit=420 ;; esac
+  # The regtest lab trade: up to 50 min, a screenshot each time the lab asks for one ("shot").
+  [ "$base" = roblo-lab ] && limit=3000
   for i in $(seq 1 $limit); do
     [ -f "$DATA/Documents/kw-ready-$base" ] && break
+    for f in "$DATA"/Documents/kw-ready-shot-*; do
+      [ -f "$f" ] || continue
+      sleep 2; xcrun simctl io "$UDID" screenshot "$OUT/$(printf %02d $n)-$name-$(basename "$f" | sed 's/kw-ready-//').png"; rm -f "$f"
+    done
     sleep 1
   done
   if [ -f "$DATA/Documents/kw-ready-$base" ]; then echo "$screen: ready after ${i}s"; else echo "$screen: NOT ready after ${limit}s (screenshot anyway)"; fi
