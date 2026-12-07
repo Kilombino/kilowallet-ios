@@ -15,4 +15,4 @@ iosversion=16.0
 run=47686727801
 sha256=e793f352332d70e607b0dd39dafd533ce061347b6f9b1f318e28ba63e565c0c9
 size=zip 12 MB (dynamic framework; device and simulator slices); build 15 min on macos-15
-release=
+release=v1.7.2
