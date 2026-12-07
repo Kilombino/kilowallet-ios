@@ -707,7 +707,7 @@ class WalletModel(private val platform: AppPlatform) {
         scanJob = scope.launch {
             _state.update { it.copy(scan = ScanPhase.Scanning("", 0, 0, s.gapLimit, 0), certChanged = null) }
             var found = 0
-            scanner.scan(zpub, chainEp(s), chainPin(s), s.gapLimit, s.keyType, s.activeTaproot).collect { ev ->
+            scanner.scan(zpub, chainEp(s), chainPin(s), s.gapLimit, s.keyType, s.activeTaproot, ::walkTo).collect { ev ->
                 when (ev) {
                     is ScanEvent.Connecting -> Unit
                     is ScanEvent.Connected -> { lightning.chainTip = ev.height; _state.update { it.copy(height = ev.height, serverVersion = ev.server) } }
@@ -723,6 +723,7 @@ class WalletModel(private val platform: AppPlatform) {
                         pinIfFirst(s.endpoint, ev.fingerprint)
                         if (!sameWallet(s)) return@collect
                         _state.update { it.copy(scan = ScanPhase.Done, rows = ev.rows, txs = ev.txs, height = ev.height) }
+                        rememberUsed(s, ev.rows)
                         s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
                         platform.demoScreen?.substringBefore('@')?.takeIf { it == "home" || it == "simple" || it == "immature" }?.let { platform.markReady(it) }
                     }
@@ -746,7 +747,7 @@ class WalletModel(private val platform: AppPlatform) {
         val zpub = s.zpub ?: return
         scanJob = scope.launch {
             _state.update { it.copy(refreshing = true) }
-            scanner.scan(zpub, chainEp(s), chainPin(s), s.gapLimit, s.keyType, s.activeTaproot).collect { ev ->
+            scanner.scan(zpub, chainEp(s), chainPin(s), s.gapLimit, s.keyType, s.activeTaproot, ::walkTo).collect { ev ->
                 when (ev) {
                     is ScanEvent.Done -> {
                         pinIfFirst(s.endpoint, ev.fingerprint)
@@ -754,6 +755,7 @@ class WalletModel(private val platform: AppPlatform) {
                         // removed or replaced meanwhile must not get the other's figures.
                         if (!sameWallet(s)) { _state.update { it.copy(refreshing = false) }; return@collect }
                         _state.update { it.copy(rows = ev.rows, txs = ev.txs, height = ev.height, refreshing = false, scan = ScanPhase.Done) }
+                        rememberUsed(s, ev.rows)
                         s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
                     }
                     is ScanEvent.Failed -> _state.update { it.copy(refreshing = false, message = ev.message) }
@@ -1030,6 +1032,7 @@ class WalletModel(private val platform: AppPlatform) {
                 val tx = withContext(Dispatchers.Default) { com.kilombino.kilowallet.core.crypto.Psbt.finish(p.exported, returned, p.coins, p.draft.outputs) }
                 scanner.broadcast(tx.rawHex, chainEp(s), chainPin(s))
             }.onSuccess { txid ->
+                if (p.draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
                 _state.update { it.copy(send = SendPhase.Sent(txid)) }
                 refresh()
             }.onFailure { e -> _state.update { it.copy(send = SendPhase.Failed(e.message ?: "The signed PSBT could not be used.")) } }
@@ -1092,6 +1095,8 @@ class WalletModel(private val platform: AppPlatform) {
                 }.onSuccess { txid ->
                     // A coin seated in a pool still waiting for people was spent: that seat is given up.
                     pools.leaveFor(draft.inputs.map { "${it.txid}:${it.vout}" })
+                    // Its change address counts as handed out now, before any look finds it (#9).
+                    if (draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
                     _state.update { it.copy(send = SendPhase.Sent(txid, replaced = draft.replaces != null, cancelled = draft.cancels)) }
                     refresh()
                 }.onFailure { e ->
@@ -1111,9 +1116,42 @@ class WalletModel(private val platform: AppPlatform) {
         val key = (if (tr) s.taprootXpub else s.zpub) ?: error("No wallet.")
         val type = if (tr) ScriptType.P2TR else s.keyType
         val held = pools.reservedScripts() + joinBlaket.heldChangeScripts()
-        var index = receiveRows(s).filter { it.chainIndex == 1 }.maxOfOrNull { it.index }?.plus(1) ?: 0
+        // Past every change address seen used and every one an earlier send of ours took (#9).
+        var index = maxOf(receiveRows(s).filter { it.chainIndex == 1 }.maxOfOrNull { it.index }?.plus(1) ?: 0, usedTop(key, 1))
         while (SendPlanner.changeScript(key, index, type).toList() in held) index++
+        pendingChange = key to index
         return SendPlanner.changeScript(key, index, type)
+    }
+
+    // ------------------------------------------------------------------ how far addresses were handed out (#9)
+
+    private val USED_TOP = "used_top."
+
+    /** The change index the last prepared send takes: counted as used once it is sent. */
+    private var pendingChange: Pair<String, Int>? = null
+
+    private fun usedKey(account: String, branch: Int): String {
+        val h = com.kilombino.kilowallet.core.crypto.Hashes.sha256(account.encodeToByteArray()).copyOfRange(0, 8)
+        return USED_TOP + h.joinToString("") { b -> (b.toInt() and 0xff).toString(16).padStart(2, '0') } + "." + branch
+    }
+
+    /** One past the highest index of [account]'s [branch] known to be handed out (0: none). */
+    internal fun usedTop(account: String, branch: Int): Int = prefs.get(usedKey(account, branch))?.toIntOrNull() ?: 0
+
+    private fun bumpUsedTop(account: String, branch: Int, top: Int) {
+        if (top > usedTop(account, branch)) prefs.put(usedKey(account, branch), top.toString())
+    }
+
+    /** What a look must walk past: both branches of [account]. */
+    private fun walkTo(account: String): Map<Int, Int> = mapOf(0 to usedTop(account, 0), 1 to usedTop(account, 1))
+
+    /** After a look: what it found used is remembered, so a later look never stops short of it. */
+    private fun rememberUsed(s: UiState, rows: List<AddressRow>) {
+        val main = s.zpub ?: return
+        for (b in 0..1) {
+            rows.filter { it.type != ScriptType.P2TR && it.chainIndex == b }.maxOfOrNull { it.index }?.let { bumpUsedTop(main, b, it + 1) }
+            s.activeTaproot?.let { tr -> rows.filter { it.type == ScriptType.P2TR && it.chainIndex == b }.maxOfOrNull { it.index }?.let { bumpUsedTop(tr, b, it + 1) } }
+        }
     }
 
     /** Open a pool for the payment typed in SEND (1 to 5 recipients). */

@@ -115,12 +115,19 @@ class Scanner(
     fun scan(
         xpub: String, endpoint: NodeEndpoint, pinnedFingerprint: String?, gap: Int = gapLimit,
         type: ScriptType? = null, taprootXpub: String? = null,
+        /**
+         * Per account key and branch (0 receive, 1 change): how far this wallet is known to have
+         * handed out addresses, one past the highest index (remembered from earlier looks and from
+         * our own sends; Android 1.7.1, #9). The walk asks about every address below it, and only
+         * [gap] empty ones past it end it: a change address of a send not seen yet is still found.
+         */
+        walkTo: (account: String) -> Map<Int, Int> = { emptyMap() },
     ): Flow<ScanEvent> = flow {
         val txHeights = HashMap<String, Int>()
         val accounts = try {
             val main = Bip32.parseExtendedPubKey(xpub).let { if (type != null) it.withType(type) else it }
-            listOf(main to null as ScriptType?) +
-                (taprootXpub?.let { listOf(Bip32.parseExtendedPubKey(it).withType(ScriptType.P2TR) to ScriptType.P2TR) } ?: emptyList())
+            listOf(Triple(main, null as ScriptType?, walkTo(xpub))) +
+                (taprootXpub?.let { listOf(Triple(Bip32.parseExtendedPubKey(it).withType(ScriptType.P2TR), ScriptType.P2TR, walkTo(it))) } ?: emptyList())
         } catch (e: IllegalArgumentException) {
             emit(ScanEvent.Failed(e.message ?: "Invalid extended key")); return@flow
         }
@@ -139,17 +146,20 @@ class Scanner(
         try {
             val height = client.blockHeight()
             emit(ScanEvent.Connected(client.serverVersion ?: "unknown", height, client.serverFingerprint))
-            for ((parsed, rowType) in accounts) for (chainIndex in 0..1) {
+            for ((parsed, rowType, floors) in accounts) for (chainIndex in 0..1) {
                 val scriptType = parsed.scriptType
                 val purpose = purposeFor(scriptType)
                 val branch = Bip32.deriveChild(parsed, chainIndex)
+                val floor = floors[chainIndex] ?: 0
                 var index = 0
                 var consecutiveEmpty = 0
                 while (consecutiveEmpty < gap) {
                     // The next addresses, never more than the walk could still need before it
                     // stops (so the server hears of no address a one-by-one walk would not ask
                     // about), with their statuses asked in one batch (Android app, 1.1.x).
-                    val batch = (index until index + (gap - consecutiveEmpty)).map { i ->
+                    // Below [floor]: up to it and then the whole gap.
+                    val need = if (index < floor) floor - index + gap else gap - consecutiveEmpty
+                    val batch = (index until index + need).map { i ->
                         val child = Bip32.deriveChild(branch, i)
                         Triple(i, Address.encode(child.pubkey(), scriptType), Address.scriptHashFor(child.pubkey(), scriptType))
                     }
@@ -171,7 +181,9 @@ class Scanner(
                             consecutiveEmpty = 0
                             emit(ScanEvent.Found(row))
                         } else {
-                            consecutiveEmpty++
+                            // Below [floor] an empty address does not count towards the gap: the gap
+                            // is counted from the last address known to be handed out.
+                            if (i < floor) consecutiveEmpty = 0 else consecutiveEmpty++
                             emit(ScanEvent.GapProgress(chainIndex, consecutiveEmpty, gap))
                             if (consecutiveEmpty >= gap) { stop = true; break }
                         }
