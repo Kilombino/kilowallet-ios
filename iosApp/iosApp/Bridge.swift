@@ -39,8 +39,12 @@ final class Bridge: NSObject, IosBridge {
             .map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) } ?? false
     }
 
-    func robloOpen(script: String, userAgent: String, csp: String, listener: IosRobloListener) -> IosRobloPage? {
-        guard #available(iOS 17.0, *), let root = Bundle.main.url(forResource: "roblo", withExtension: nil) else { return nil }
+    func robloOpen(script: String, userAgent: String, csp: String, lab: Bool, listener: IosRobloListener) -> IosRobloPage? {
+        var name = "roblo"
+        #if DEBUG
+        if lab { name = "roblo-lab" } // the regtest lab's client: Debug builds only
+        #endif
+        guard #available(iOS 17.0, *), let root = Bundle.main.url(forResource: name, withExtension: nil) else { return nil }
         return RobloPage(root: root, script: script, userAgent: userAgent, csp: csp, listener: listener)
     }
 

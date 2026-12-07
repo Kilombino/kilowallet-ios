@@ -140,7 +140,8 @@ interface IosBridge {
     /** iOS 17 or later (Tor for Network.framework) and the client bundled ("roblo" in the app's resources). */
     fun robloAvailable(): Boolean
     /** The page: the bundled client at kwroblo://app/, [script] (the bridge) before its own scripts. Main thread. */
-    fun robloOpen(script: String, userAgent: String, csp: String, listener: IosRobloListener): IosRobloPage?
+    /** [lab]: the regtest lab's client instead (Debug builds only; Release always opens the pinned one). */
+    fun robloOpen(script: String, userAgent: String, csp: String, lab: Boolean, listener: IosRobloListener): IosRobloPage?
     /**
      * One HTTP exchange (blocking; never on the main thread): opens [host]:[port] (TLS when [tls]),
      * through Tor's SOCKS port [socksPort] on the circuit [isolation] (0: directly), writes

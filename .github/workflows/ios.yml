@@ -146,7 +146,9 @@ jobs:
           du -sh build/dd/Build/Products/Release-iphoneos/Kilowallet.app
           # Screenshot and lab modes are Debug only: their switches must not be in the Release app.
           if strings build/dd/Build/Products/Release-iphoneos/Kilowallet.app/Kilowallet | grep -E "^(KW_DEMO|KW_LAB)$"; then echo "a Debug-only switch is in the Release build"; exit 1; fi
-          echo "Release build: no KW_DEMO / KW_LAB"
+          if [ -e build/dd/Build/Products/Release-iphoneos/Kilowallet.app/roblo-lab ]; then echo "the lab client is in the Release build"; exit 1; fi
+          test -f build/dd/Build/Products/Release-iphoneos/Kilowallet.app/roblo/index.html
+          echo "Release build: no KW_DEMO / KW_LAB, no lab client, the pinned client in"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

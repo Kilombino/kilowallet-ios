@@ -96,7 +96,9 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
 
     override fun navigate(navigation: String) {
         pendingNav = navigation
-        page?.evaluate("window.__kwNavigate && window.__kwNavigate('" + RobloBridge.encodeForJavaScript(navigation) + "')")
+        // The page open already: the client takes it when told (onNavigationIntent, as on Android).
+        page?.evaluate("window.__kwNavigate && window.__kwNavigate('" + RobloBridge.encodeForJavaScript(navigation) + "');" +
+            "window.AndroidRobosats && window.AndroidRobosats.onNavigationIntent && window.AndroidRobosats.onNavigationIntent()")
     }
 
     private var pendingNav: String = ""
@@ -233,7 +235,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
         page?.let { return it }
         if (demo == "roblo-live" || demo == null || lab != null) scope.launch(Dispatchers.Default) { runCatching { Tor.startAndWait(120_000) } }
         val b = RobloBridge(Host(), store, net, transport)
-        val p = bridge.robloOpen(b.script(), RobloBridge.userAgent(bridge.appVersion().substringBefore(' ')), RobloBridge.CSP, listener) ?: return null
+        val p = bridge.robloOpen(b.script(), RobloBridge.userAgent(bridge.appVersion().substringBefore(' ')), RobloBridge.CSP, lab != null, listener) ?: return null
         robloBridge = b
         page = p
         return p
