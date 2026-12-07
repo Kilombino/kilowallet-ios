@@ -1,13 +1,14 @@
 # The Lightning engine: LND as a static library for iOS (Lndmobile.xcframework): Lightning Fork
-# v0.21.8-beta-blake2b.24.5, the same tree as Kilowallet Android 1.7.0's engine (Kilombino/lnd
-# mobile-24.5: the tag, gomobile, the generated mobile wrappers and neutrino-blake2b), so both
-# apps run the same Lightning code (option_splice_inflight_cap, bit 517).
+# v0.21.8-beta-blake2b.24.6, the same tree as Kilowallet Android 1.7.2's engine (Kilombino/lnd
+# mobile-24.6: the tag, gomobile, the generated mobile wrappers and neutrino-blake2b), so both
+# apps run the same Lightning code (option_splice_inflight_cap, bit 517; .24.6: BOLT 12 reply
+# path from the peer the request leaves through, splice caps after channel_reestablish).
 # .github/workflows/lnd-ios.yml builds it from `commit` of `repo`; the app's build fetches
 # that run's artifact and checks it against sha256 before linking it.
 repo=https://github.com/Kilombino/lnd
-branch=mobile-24.5
-commit=9154aa7fbd5534a1a3224c8ba4e23b0e11cc2a89
-base=paulscode/lightning-fork v0.21.8-beta-blake2b.24.5 (a3d04958c)
+branch=mobile-24.6
+commit=88a26f73cd923a3bd0f5cfb5cacc4c3016da6413
+base=paulscode/lightning-fork v0.21.8-beta-blake2b.24.6 (d45c5fc1f)
 neutrino=github.com/paulscode/neutrino-blake2b v0.17.1-blake2b.2 (go.mod replace: advertises NODE_BLAKE2B)
 generated=mobile/*_generated.go committed on the branch (lnrpc/gen_protos_docker.sh with COMPILE_MOBILE=1 SUBSERVER_PREFIX=1 needs Docker)
 go=1.27.3
