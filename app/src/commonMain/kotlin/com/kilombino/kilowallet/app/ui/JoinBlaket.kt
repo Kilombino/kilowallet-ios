@@ -78,16 +78,27 @@ fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: 
                 if (m.makers == 1) Explain("With a single maker, that maker can link your coin to your payment.", color = Warn)
             }
         }
-        // A bc1q recipient (the round's equal outputs are all native SegWit), an amount the makers take,
-        // a spending wallet of native SegWit addresses, and no other JoinBlaket payment going.
-        val recipientOk = remember(to) {
-            runCatching { Address.decodeToScriptPubKey(to.trim()) }.getOrNull()?.let { it.size == 22 && it[0] == 0.toByte() } == true
-        }
+        // Any plain address (Android 1.7.1: a script or Taproot one stands out among the round's
+        // single-key bc1q outputs, warned before paying), an amount the makers take, a spending wallet
+        // of native SegWit addresses, and no other JoinBlaket payment going.
+        val kind = remember(to) { com.kilombino.kilowallet.core.joinblaket.JbDestination.of(to) }
+        val recipientOk = kind != null
+        val standsOut = kind?.standsOut == true
+        var askStandsOut by remember { mutableStateOf(false) }
         val hotOk = state.kind == WalletKind.HOT && state.keyType.let { it == null || it == com.kilombino.kilowallet.core.crypto.ScriptType.P2WPKH }
         val busy = view?.finished == false
         val ready = takes && recipientOk && hotOk && !busy && !preparing
+        val start = { jb.start(to.trim(), amount, rate) { started -> if (started) model.go(Screen.JoinBlaket) } }
+        if (askStandsOut) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askStandsOut = false },
+            title = { Text("Less privacy with this address", style = MaterialTheme.typography.titleMedium) },
+            text = { Text(JB_STANDS_OUT, style = MaterialTheme.typography.bodySmall) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { askStandsOut = false; start() }) { Text("PAY ANYWAY", color = Warn) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { askStandsOut = false }) { Text("CANCEL", color = TextSoft) } },
+            containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft,
+        )
         SecondaryButton("🔀 PAY THROUGH JOINBLAKET", Modifier.fillMaxWidth(), enabled = ready) {
-            jb.start(to.trim(), amount, rate) { started -> if (started) model.go(Screen.JoinBlaket) }
+            if (standsOut) askStandsOut = true else start()
         }
         if (preparing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CircularProgressIndicator(color = Purple, modifier = Modifier.size(18.dp))
@@ -95,12 +106,13 @@ fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: 
         }
         val why = when {
             m == null || !takes || amount <= 0 -> null
-            !recipientOk -> "Only plain bc1q addresses can be paid through JoinBlaket."
+            !recipientOk -> "JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name."
             !hotOk -> "JoinBlaket needs a spending wallet with native SegWit (bc1q) addresses."
             busy -> "Another JoinBlaket payment is going: wait for it to end."
             else -> "You confirm the makers' fees and the mining fee before anything is signed. It takes a few minutes, over Tor."
         }
         why?.let { Explain(it) }
+        if (standsOut && m != null && takes && amount > 0) Explain(JB_STANDS_OUT, color = Warn)
         if (why != null && ready) Explain("Keep Kilowallet open until it is done: iOS pauses apps in the background.")
         err?.let { Explain(it, color = Bad) }
     }
@@ -228,3 +240,7 @@ private fun ResultDetails(r: TakerResult) {
         }
     }
 }
+
+/** JoinBlaket to a script or Taproot address: allowed, but its output stands out among the round's single-key bc1q ones (Android 1.7.1). */
+internal const val JB_STANDS_OUT =
+    "This is a script or Taproot address, not a single-key bc1q. The round's other outputs are all single-key bc1q, so this payment output will stand out: much less privacy than a normal JoinBlaket payment."

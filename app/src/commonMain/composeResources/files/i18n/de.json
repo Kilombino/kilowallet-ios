@@ -3111,5 +3111,9 @@
 "A Roblosats payment is locked in your Lightning channel: open Kilowallet so your node can follow it.": "Eine Roblosats-Zahlung ist in deinem Lightning-Kanal gesperrt: öffne Kilowallet, damit dein Node sie verfolgen kann.",
 "Not a Lightning invoice: {0}": "Keine Lightning-Rechnung: {0}",
 "This invoice is not for Bitcoin (BLAKE2b).": "Diese Rechnung ist nicht für Bitcoin (BLAKE2b).",
-"Roblosats": "Roblosats"
+"Roblosats": "Roblosats",
+"This is a script or Taproot address, not a single-key bc1q. The round's other outputs are all single-key bc1q, so this payment output will stand out: much less privacy than a normal JoinBlaket payment.": "Das ist eine Script- oder Taproot-Adresse, keine bc1q mit einem einzelnen Schlüssel. Die anderen Ausgaben der Runde sind alle bc1q mit einem Schlüssel, daher fällt die Ausgabe dieser Zahlung auf: viel weniger Privatsphäre als eine normale JoinBlaket-Zahlung.",
+"Less privacy with this address": "Weniger Privatsphäre mit dieser Adresse",
+"PAY ANYWAY": "TROTZDEM BEZAHLEN",
+"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "JoinBlaket zahlt an eine normale Adresse (bc1q, bc1p, 1… oder 3…), nicht an eine Silent Payment (sp1…) oder einen Namen benutzer@domain."
 }

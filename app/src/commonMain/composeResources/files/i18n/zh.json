@@ -3099,5 +3099,9 @@
 "A Roblosats payment is locked in your Lightning channel: open Kilowallet so your node can follow it.": "一笔 Roblosats 付款锁定在你的闪电通道中：请打开 Kilowallet，让你的节点能够跟进它。",
 "Not a Lightning invoice: {0}": "不是闪电发票：{0}",
 "This invoice is not for Bitcoin (BLAKE2b).": "这张发票不是比特币（BLAKE2b）的。",
-"Roblosats": "Roblosats"
+"Roblosats": "Roblosats",
+"This is a script or Taproot address, not a single-key bc1q. The round's other outputs are all single-key bc1q, so this payment output will stand out: much less privacy than a normal JoinBlaket payment.": "这是一个脚本或 Taproot 地址，而不是单密钥 bc1q。这一轮的其他输出都是单密钥 bc1q，因此这笔付款的输出会很显眼：隐私比普通的 JoinBlaket 付款差很多。",
+"Less privacy with this address": "使用此地址隐私较差",
+"PAY ANYWAY": "仍然支付",
+"JoinBlaket pays a plain address (bc1q, bc1p, 1… or 3…), not a silent payment (sp1…) or a user@domain name.": "JoinBlaket 支付到普通地址（bc1q、bc1p、1… 或 3…），而不是静默支付（sp1…）或 用户@域名 形式的名称。"
 }

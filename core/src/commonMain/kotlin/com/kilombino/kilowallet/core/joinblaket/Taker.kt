@@ -248,7 +248,8 @@ class TakerSession(
         if (r.coins.isEmpty()) bad("no coins to pay from")
         if (r.minimumMakers < 1 || r.makers < r.minimumMakers) bad("the number of makers is wrong")
         val to = runCatching { config.network.scriptPubKey(r.recipient) }.getOrNull() ?: bad("the address is not valid")
-        if (to.size != 22 || to[0] != 0.toByte()) bad("only native SegWit (bc1q) addresses look like the makers' outputs")
+        // Any plain address (JoinMarket-NG warns, issue #113; SEND warns before the round): only unknown scripts are refused.
+        if (JbDestination.of(to) == null) bad("JoinBlaket can't pay this kind of address")
         runCatching { config.network.scriptPubKey(r.changeAddress) }.getOrNull() ?: bad("the change address is not valid")
         if (r.coins.map { it.outpoint }.toSet().size != r.coins.size) bad("the same coin twice")
     }
@@ -294,17 +295,17 @@ class TakerSession(
         val first = podleCoins.firstOrNull { c -> freshIndex(c) != null } ?: fail(TakerText.NO_FRESH_COMMITMENT)
         val others = r.coins.filter { it.outpoint != first.outpoint && it.confirmations(tip) >= 1 }.sortedByDescending { it.value }
         val ours = arrayListOf(first)
-        fun ceilingFee(inputs: Int, makers: Int) = Fees.txFee(inputs + makers * config.ceilingInputsPerMaker, Fees.outputCount(makers), rate)
+        fun ceilingFee(inputs: Int, makers: Int) = Fees.txFee(inputs + makers * config.ceilingInputsPerMaker, Fees.outputCount(makers), rate, destExtra(r))
         fun need() = r.amount + chosen.totalFee + ceilingFee(ours.size, n)
         for (c in others) { if (ours.sumOf { it.value } >= need()) break; ours.add(c) }
         if (ours.sumOf { it.value } < need()) fail(TakerText.fill(TakerText.NOT_ENOUGH_COINS, need(), (listOf(first) + others).sumOf { it.value }))
-        preflightFeeHeadroom(ours.size, chosen.offers.map { it.offer }, rate)
+        preflightFeeHeadroom(ours.size, chosen.offers.map { it.offer }, rate, destExtra(r))
 
         val plan = TakerPlan(
             amount = r.amount, recipient = r.recipient,
             makers = chosen.offers.map { TakerPlan.PlanMaker(chosen.fees.getValue(it.offer.counterparty), it.value) },
             inputs = ours.size, inputTotal = ours.sumOf { it.value }, feeRate = rate,
-            miningFeeEstimate = Fees.txFee(ours.size + 2 * n, Fees.outputCount(n), rate),
+            miningFeeEstimate = Fees.txFee(ours.size + 2 * n, Fees.outputCount(n), rate, destExtra(r)),
             miningFeeMax = ceilingFee(ours.size, n),
         )
         env.progress(TakerStep.Confirm(plan))
@@ -349,11 +350,15 @@ class TakerSession(
      * mining fee (ours, the makers' contributions, a possible unreturned change and 1 sat of slack)
      * must stay within the rate cap before any commitment is exposed.
      */
-    private fun preflightFeeHeadroom(ourInputs: Int, offers: List<Offer>, rate: Double) {
+    /** The extra vbytes of our CoinJoin output when the recipient is not P2WPKH (P2WSH or P2TR 12, P2SH 1, P2PKH 3). */
+    private fun destExtra(r: TakerRequest): Long =
+        runCatching { Fees.extraOutputVbytes(config.network.scriptPubKey(r.recipient)) }.getOrDefault(0L)
+
+    private fun preflightFeeHeadroom(ourInputs: Int, offers: List<Offer>, rate: Double, extraVbytes: Long = 0) {
         val inputs = ourInputs + offers.size
         val outputs = 1 + 2 * offers.size
-        val complete = Fees.txFee(inputs, outputs + 1, rate) + offers.sumOf { it.txfee } + Fees.TAKER_DUST + 1
-        if (complete > config.maxFeeRate * Fees.vsizeEstimate(inputs, outputs)) fail(TakerText.fill(TakerText.FEE_CAP, config.maxFeeRate.toInt()))
+        val complete = Fees.txFee(inputs, outputs + 1, rate, extraVbytes) + offers.sumOf { it.txfee } + Fees.TAKER_DUST + 1
+        if (complete > config.maxFeeRate * Fees.vsizeEstimate(inputs, outputs, extraVbytes)) fail(TakerText.fill(TakerText.FEE_CAP, config.maxFeeRate.toInt()))
     }
 
     /** Receive verified privmsgs from the makers in [waiting] for [timeoutMs]; [handle] removes a nick once done. */
@@ -485,7 +490,7 @@ class TakerSession(
         plan: TakerPlan, tip: Int,
     ): TakerResult {
         val makers = ready.toMutableList()
-        fun txFeeFor(ms: List<Maker>) = Fees.txFee(ours.size + ms.sumOf { it.part!!.utxos.size }, Fees.outputCount(ms.size), rate)
+        fun txFeeFor(ms: List<Maker>) = Fees.txFee(ours.size + ms.sumOf { it.part!!.utxos.size }, Fees.outputCount(ms.size), rate, destExtra(r))
         // Above the confirmed ceiling: leave out the makers with the most inputs (they never get !tx), down to the minimum.
         while (txFeeFor(makers) > plan.miningFeeMax && makers.size > r.minimumMakers) {
             val heavy = makers.maxByOrNull { it.part!!.utxos.size }!!
@@ -507,7 +512,7 @@ class TakerSession(
         checkOurPart(unsigned, r, ours, change)
         val totalIn = unsigned.inputs.sumOf { it.value }
         val totalOut = unsigned.outputs.sumOf { it.value }
-        Fees.checkMinerFee(totalIn, totalOut, unsigned.inputs.size, unsigned.outputs.size, config.maxFeeRate, config.minFeeRate)
+        Fees.checkMinerFee(totalIn, totalOut, unsigned.inputs.size, unsigned.outputs.size, config.maxFeeRate, config.minFeeRate, destExtra(r))
             ?.let { fail(TakerText.BAD_TX, it) }
 
         // !tx -> !sig. From here a missing or bad signature aborts the round: the makers' inputs are in the tx.
