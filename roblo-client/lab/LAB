@@ -1,6 +1,6 @@
 # The Roblosats regtest lab's client, for the Debug-only roblo-lab screenshot run (KW_LAB). Never in
-# a Release build (CI checks the Release app has no "roblo-lab"). Same commit as roblo-client/CLIENT
-# (kw9), only the kilobot coordinator, with the lab coordinator's nostr key so the book and notices
+# a Release build (CI checks the Release app has no "roblo-lab"). Built from kw9 (roblo-client/CLIENT
+# pinned kw9 until 1.7.2; kw10 only adds the always-visible order search), only the kilobot coordinator, with the lab coordinator's nostr key so the book and notices
 # signed by the lab are taken, its "regtest" book too. Rebuilt with build-lab-client.sh.
 commit=b8eca29f24b3ccab890bafbad3ebf6c22d71bf3e
 file=roblo-client-lab.zip

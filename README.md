@@ -3,7 +3,12 @@
 A self-custodial wallet for Bitcoin on the BLAKE2b proof-of-work chain (BTC), for iPhone.
 The iOS sibling of [Kilowallet for Android](https://github.com/Kilombino/kilowallet).
 
-Version 0.4 (BTC only):
+Version 1.7.2, at the level of Kilowallet for Android 1.7.2 where iOS allows it: the BTC wallet
+(hot and watch-only, Taproot, coin control, PSBT/UR), a Lightning node in the app (Lightning Fork
+v0.21.8-beta-blake2b.24.6, the same engine as Android, over the app's own Tor, Arti 2.9.0) with
+Kiloswap (Lightning to on-chain), Ark, Kilojoin, JoinBlaket, the 🤖 ROBLO tab (the Roblosats client
+v0.9.17-kw10 in the app, over its Tor) and the 🫙 JM wallet (a JoinMarket/Jam wallet watched
+read-only: jars, coins, maker earnings, fidelity bonds). The list below starts from 0.4 (BTC only):
 
 - Create a wallet (12 or 24 words; the words are shown and then checked), restore from words
   (optional BIP-39 passphrase), or watch-only from a zpub (also ypub / xpub; a plain xpub asks
@@ -124,7 +129,7 @@ Kotlin code is built by Gradle from Xcode's "Compile Kotlin Framework" build pha
 3. Select the **iosApp** target → **Signing & Capabilities**: choose your **Team**, and set the
    **Bundle Identifier** (suggested: `com.kilombino.kilowallet`). The same two values can instead
    be set once in `iosApp/Configuration/Config.xcconfig` (`TEAM_ID`, `BUNDLE_ID`). The version is
-   `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in that file (0.4.1 / 5); raise the build
+   `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in that file (1.7.2 / 8); raise the build
    number for every upload.
 
 4. Try it: pick an iPhone simulator or a connected iPhone and press Run. In the Simulator, enable
