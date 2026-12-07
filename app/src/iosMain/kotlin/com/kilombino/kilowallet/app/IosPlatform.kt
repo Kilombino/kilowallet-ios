@@ -29,7 +29,7 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
      * onion (coordinator on 80, bitcoind P2P on 29444, the coordinator's node on 9735, the lab's
      * control on 8080), "kilobot": the coordinator host it stands in for, "coord": its node's pubkey}.
      */
-    val lab: Map<String, String>? = labJson?.takeIf { demoScreen?.startsWith("roblo-lab") == true }?.let { j ->
+    val lab: Map<String, String>? = labJson?.takeIf { demoScreen?.startsWith("roblo-lab") == true || demoScreen?.startsWith("jam-lab") == true }?.let { j ->
         runCatching { kotlinx.serialization.json.Json.parseToJsonElement(j).let { it as kotlinx.serialization.json.JsonObject }
             .mapValues { (_, v) -> (v as kotlinx.serialization.json.JsonPrimitive).content } }.getOrNull()
     }
@@ -52,7 +52,7 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
     }
 
     init {
-        lab?.let { l -> com.kilombino.kilowallet.core.ln.Lnd.lab = com.kilombino.kilowallet.core.ln.Lnd.Lab("${l["onion"]}:29444", l["coord"] ?: "", "${l["onion"]}:9735") }
+        lab?.takeIf { it["coord"] != null }?.let { l -> com.kilombino.kilowallet.core.ln.Lnd.lab = com.kilombino.kilowallet.core.ln.Lnd.Lab("${l["onion"]}:29444", l["coord"] ?: "", "${l["onion"]}:9735") }
         // Tor when the app was built with Arti; screenshot demos only for the live ones.
         if (bridge.torAvailable() && (demoScreen == null || demoScreen in TOR_DEMOS || lab != null)) {
             val t = IosTor(bridge)
@@ -182,9 +182,11 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
      * start ("ln-live"), with a throwaway wallet and the password kept in memory.
      */
     override val lightning: LightningPlatform? =
-        if (bridge.lndAvailable() && (demoScreen == null || demoScreen == "ln-live" || lab != null)) IosLightning(bridge, memoryPassword = demoScreen != null) else null
+        if (bridge.lndAvailable() && (demoScreen == null || demoScreen == "ln-live" || lab?.get("coord") != null)) IosLightning(bridge, memoryPassword = demoScreen != null) else null
 
     /** Ark when the app was built with the engine; screenshot demos only for the live start ("ark-live"). */
+    override val labConfig: Map<String, String>? get() = lab
+
     /** 🤖 ROBLO: iOS 17 or later with the client bundled (roblo-client/CLIENT). */
     override val roblo: RobloPlatform? = if (bridge.robloAvailable()) IosRoblo(bridge, demoScreen, lab) else null
 

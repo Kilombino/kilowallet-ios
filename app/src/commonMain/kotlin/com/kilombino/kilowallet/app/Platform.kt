@@ -156,6 +156,8 @@ interface AppPlatform {
     val lightning: LightningPlatform? get() = null
     /** Ark, or null where it is not available (desktop, screenshot demos). */
     val ark: ArkPlatform? get() = null
+    /** A screenshot run on a regtest lab (KW_LAB, Debug builds only): its settings; null in every normal run. */
+    val labConfig: Map<String, String>? get() = null
     /** 🤖 ROBLO (the Roblosats client), or null where it is not available (desktop, iOS 16). */
     val roblo: RobloPlatform? get() = null
     /**

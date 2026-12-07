@@ -169,7 +169,7 @@ class I18nTest {
         "ui.balance_btc",
         // JAM (Android 1.7.1): its tab and kind, Jam's own names, preference keys, screenshot names and the demo export.
         "JAM", "🫙 JM", "JoinMarket · Apricot", "🫙 JoinMarket · Apricot", "JoinMarket · 12", "kilowallet-jm:v1:…", "jam", "jam-import",
-        "jam.alerted.", "jam.conftime.", "jam.used.", "aa121212", "bc1q", "ef",
+        "jam.alerted.", "jam.conftime.", "jam.used.", "aa121212", "bc1q", "ef", "electrum", "jam-lab", "jm",
         // How far addresses were handed out (Android 1.7.1, #9): its preference key.
         "used_top.",
         // Kiloswap (Android 1.7.0): the demo swap's made-up values, its screenshot name, the Keychain key and a JSON field, and the row's symbols.

@@ -50,7 +50,7 @@ for screen in $SCREENS; do
   # The real Tor and the real JoinBlaket directory (onion, nick auth), the orderbook and the bonds on chain: no keys.
   [ "$base" = jb-live ] && limit=600
   # ROBLO: the bundled Roblosats client in its web view; the live one reaches the coordinators through the real Tor.
-  case "$base" in roblo|roblo-escrow*|roblo-pay) limit=60 ;; roblo-address) limit=120 ;; roblo-live) limit=420 ;; esac
+  case "$base" in roblo|roblo-escrow*|roblo-pay) limit=60 ;; roblo-address) limit=120 ;; roblo-live) limit=420 ;; jam-lab) limit=1200 ;; esac
   # The regtest lab trade: up to 90 min, a screenshot each time the lab asks for one ("shot").
   [ "$base" = roblo-lab ] && limit=5400
   for i in $(seq 1 $limit); do

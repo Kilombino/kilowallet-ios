@@ -1401,6 +1401,7 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     /** Throwaway state for the screenshot run in CI: the well-known "abandon … about" test wallet. */
+    @OptIn(kotlin.time.ExperimentalTime::class)
     fun setUpDemo(screen: String) {
         val words = List(11) { "abandon" } + "about"
         when (screen) {
@@ -1437,6 +1438,25 @@ class WalletModel(private val platform: AppPlatform) {
                             note = "waiting for the lockup to confirm")))
                         lightning.setDemo(demoLightning("ln-running"))
                         selectTab(Tab.LIGHTNING); platform.markReady(screen)
+                    }
+                    "jam-lab" -> {
+                        // A real JoinMarket wallet on the regtest JoinMarket lab (KW_LAB, Debug builds only): its export,
+                        // read through the lab's Electrum (an onion, through Tor); the CI log says what the look found.
+                        val l = platform.labConfig ?: return@launch
+                        setServer(l["onion"] ?: return@launch, l["electrum"]?.toIntOrNull() ?: 50002)
+                        com.kilombino.kilowallet.core.tor.Tor.startAndWait(240_000)
+                        println("KW jam-lab: import " + (jam.import(l["jm"] ?: "") ?: "ok"))
+                        openJam()
+                        val st = withTimeoutOrNull(600_000) { jam.state.first { it.look != null || (it.error != null && !it.refreshing) } }
+                        val look = st?.look
+                        if (look == null) println("KW jam-lab: no look: ${st?.error}") else {
+                            println("KW jam-lab: height ${look.height}, total ${look.total}, bonds ${look.bondsTotal}, rows ${look.rows.size}, coins ${look.coins.size} complete ${look.coinsComplete}")
+                            for (j in 0..4) println("KW jam-lab: jar $j ${look.jarTotal(j)}")
+                            look.bonds.forEach { println("KW jam-lab: bond ${it.bond.timenumber} ${it.value} ${it.status(kotlin.time.Clock.System.now().epochSeconds)} conf ${it.confirmationTime}") }
+                            println("KW jam-lab: earned ${look.earnings.total} in ${look.earnings.count}: " + look.earnings.joins.joinToString(" ") { "${it.txid.take(12)}:${it.earned}:${it.jar}" })
+                            println("KW jam-lab: movements ${look.movements.size}")
+                        }
+                        delay(3_000); platform.markReady(screen)
                     }
                     "jam", "jam-import" -> {
                         // A made-up JoinMarket wallet ("abandon … about"'s jars, the bond of Android's test, two rounds as a maker): nothing is read.

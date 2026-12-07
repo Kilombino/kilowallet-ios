@@ -59,7 +59,7 @@ class JamModel(
 
     fun refresh() {
         val e = _state.value.export ?: return
-        if (platform.demoScreen != null) return
+        if (platform.demoScreen != null && platform.labConfig == null) return
         if (job?.isActive == true) return
         _state.update { it.copy(refreshing = true, error = null) }
         job = scope.launch {
