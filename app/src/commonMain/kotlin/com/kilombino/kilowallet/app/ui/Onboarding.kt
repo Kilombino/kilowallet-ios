@@ -2,6 +2,10 @@ package com.kilombino.kilowallet.app.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -158,7 +162,25 @@ fun RestoreScreen(model: WalletModel) {
         Text("Restore from words", style = MaterialTheme.typography.titleLarge, color = TextMain)
         Explain("Type your 12 or 24 recovery words in order, separated by spaces. A BIP-39 / BIP-84 backup from " +
             "Kilowallet for Android or any standard wallet works.", color = TextSoft)
-        Field(text, { text = it }, "recovery words", singleLine = false, minLines = 4)
+        // The app's own keyboard by default (1.7.7): the phone's keyboard (a third-party one above all)
+        // can learn, log or send what is typed. The phone's keyboard stays one tap away, for pasting.
+        var phoneKeyboard by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (phoneKeyboard) "Typing with the phone's keyboard: it may learn or keep what you type."
+                 else "Typing with Kilowallet's own keyboard: the phone's keyboard never sees your words.",
+                style = MaterialTheme.typography.bodySmall, color = if (phoneKeyboard) Warn else TextSoft, modifier = Modifier.weight(1f))
+            LinkText(if (phoneKeyboard) "USE THE APP'S KEYBOARD" else "PHONE KEYBOARD", color = Purple) { phoneKeyboard = !phoneKeyboard }
+        }
+        if (phoneKeyboard) Field(text, { text = it }, "recovery words", singleLine = false, minLines = 4)
+        else {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PanelSoft)
+                    .border(1.dp, Purple.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(14.dp)) {
+                androidx.compose.material3.Text(if (text.isEmpty()) "recovery words" else text + "▏",
+                    style = MaterialTheme.typography.bodyMedium, color = if (text.isEmpty()) TextFaint else TextMain)
+            }
+            WordKeyboard(last, onKey = { c -> text += c }, onSpace = { if (text.isNotEmpty() && !text.endsWith(" ")) text += " " },
+                onBack = { text = text.dropLast(1) })
+        }
         if (suggestions.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { s ->
                 LinkText(s, color = Purple) { text = (words.dropLast(1) + s).joinToString(" ") + " " }
@@ -317,5 +339,36 @@ fun BackupScreen(model: WalletModel) {
         if (p2.isNotEmpty() && p1 != p2) Text("The two passwords differ.", style = MaterialTheme.typography.bodySmall, color = Bad)
         PrimaryButton("Save the backup file", Modifier.fillMaxWidth(),
             enabled = p1.length >= com.kilombino.kilowallet.core.backup.Kab.MIN_PASSWORD && p1 == p2) { model.exportBackup(p1) }
+    }
+}
+
+/**
+ * A letters-only keyboard drawn by the app (QWERTY), for recovery words (1.7.7). Letters that can't
+ * lead to any BIP-39 word after [typed] are dimmed and do nothing, so a typo shows at once.
+ */
+@Composable
+private fun WordKeyboard(typed: String, onKey: (Char) -> Unit, onSpace: () -> Unit, onBack: () -> Unit) {
+    val words = com.kilombino.kilowallet.core.crypto.Bip39Wordlist.WORDS
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PanelSoft).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { r, keys ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (r == 1) Spacer(Modifier.weight(0.5f))
+                keys.forEach { c ->
+                    val ok = words.any { it.startsWith(typed + c) }
+                    androidx.compose.material3.Text("$c", style = MaterialTheme.typography.titleMedium,
+                        color = if (ok) TextMain else TextFaint.copy(alpha = 0.35f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (ok) Ink.copy(alpha = 0.55f) else Color.Transparent)
+                            .clickable(enabled = ok) { onKey(c) }.padding(vertical = 10.dp))
+                }
+                if (r == 1) Spacer(Modifier.weight(0.5f))
+                if (r == 2) androidx.compose.material3.Text("⌫", style = MaterialTheme.typography.titleMedium, color = TextMain,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1.6f).clip(RoundedCornerShape(8.dp)).background(Ink.copy(alpha = 0.55f))
+                        .clickable(onClick = onBack).padding(vertical = 10.dp))
+            }
+        }
+        Text("SPACE", style = MaterialTheme.typography.bodyMedium, color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Purple).clickable(onClick = onSpace).padding(vertical = 10.dp))
     }
 }
