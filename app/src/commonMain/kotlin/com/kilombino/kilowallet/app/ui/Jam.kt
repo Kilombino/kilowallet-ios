@@ -63,7 +63,7 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
         while (true) { delay(state.refreshSeconds * 1000L); model.jam.refresh() }
     }
     if (importing) JamImportDialog(model, platform, accent, onClose = { importing = false; if (model.jam.state.value.export == null) model.closeJam() })
-    if (askForget) AlertDialog(
+    if (askForget) KwAlertDialog(
         onDismissRequest = { askForget = false },
         title = { Text("Forget the JoinMarket wallet?", style = MaterialTheme.typography.titleMedium) },
         text = { Text("Only this phone stops watching it. Nothing changes in Jam, and the coins stay where they are. " +
@@ -239,7 +239,7 @@ private fun BondsPanel(e: JoinMarket.Export, look: JamWallet.Look, accent: Color
 private fun JamImportDialog(model: WalletModel, platform: AppPlatform, accent: Color, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    KwAlertDialog(
         onDismissRequest = onClose,
         title = { Text("Watch a JoinMarket wallet", style = MaterialTheme.typography.titleMedium) },
         text = {

@@ -30,7 +30,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -44,20 +48,47 @@ import androidx.compose.ui.unit.dp
 /** A bordered panel, the app's one container shape (Android: ui/Components.kt). */
 @Composable
 fun Panel(modifier: Modifier = Modifier, accent: Color = Purple, content: @Composable ColumnScope.() -> Unit) {
+    // A card (1.7.7): rounded, a soft sheen, a thin edge and a faint glow of the section's colour.
     Column(
         modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(PanelBg)
-            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-            .padding(16.dp),
+            .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = accent.copy(alpha = 0.25f), spotColor = accent.copy(alpha = 0.25f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(CardBrush)
+            .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+            .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
 }
 
+/** A section's title: a short bar of its colour, then the title in plain case. */
 @Composable
 fun SectionLabel(text: String, color: Color = Purple) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = color)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 3.dp, height = 14.dp).clip(RoundedCornerShape(2.dp)).background(color))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        androidx.compose.material3.Text(com.kilombino.kilowallet.app.i18n.I18n.tr(text).replaceFirstChar { it.uppercase() },
+            style = MaterialTheme.typography.titleSmall, color = TextMain)
+    }
+}
+
+/** One item of a list (a movement, a coin) as its own small card, tappable. */
+fun Modifier.itemCard(onClick: (() -> Unit)? = null): Modifier = this
+    .padding(vertical = 4.dp)
+    .fillMaxWidth()
+    .clip(RoundedCornerShape(14.dp))
+    .background(PanelSoft)
+    .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    .padding(horizontal = 12.dp, vertical = 10.dp)
+
+/** A movement's sign as a small round badge: ↙ in green, ↗ out in the accent. */
+@Composable
+fun DirectionBadge(incoming: Boolean, accent: Color) {
+    val c = if (incoming) Good else accent
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.Text(if (incoming) "↙" else "↗", color = c, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
@@ -69,7 +100,7 @@ fun Explain(text: String, modifier: Modifier = Modifier, color: Color = TextFain
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Purple, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier.height(56.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = PillShape,
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Ink,
             disabledContainerColor = color.copy(alpha = 0.25f), disabledContentColor = Ink.copy(alpha = 0.6f)),
     ) { Text(text.uppercase(), style = MaterialTheme.typography.labelLarge) }
@@ -79,7 +110,7 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Purple, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier.height(56.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = PillShape,
         colors = ButtonDefaults.buttonColors(containerColor = PanelSoft, contentColor = color,
             disabledContainerColor = PanelSoft, disabledContentColor = TextFaint),
     ) { Text(text.uppercase(), style = MaterialTheme.typography.labelLarge) }
@@ -158,3 +189,103 @@ fun shortTxid(t: String): String = "${t.take(8)}…${t.takeLast(6)}"
 
 /** 4 groups of 4 for reading an address or fingerprint aloud. */
 fun chunked(s: String, n: Int = 4): String = s.chunked(n).joinToString(" ")
+
+
+/**
+ * The moment a payment is done: a big round check in [accent] with a soft halo that grows in,
+ * the [title] and a line under it.
+ */
+@Composable
+fun PaymentDone(title: String, line: String, accent: Color) {
+    val grow = remember { androidx.compose.animation.core.Animatable(0.6f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f))
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(96.dp).graphicsLayer { scaleX = grow.value; scaleY = grow.value }
+                .clip(androidx.compose.foundation.shape.CircleShape).background(accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.size(62.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent),
+                contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text("✓", color = Color.White, style = MaterialTheme.typography.displayLarge.copy(fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = TextMain)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+        Text(line, style = MaterialTheme.typography.bodySmall, color = TextSoft, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * Every dialog of the app in the cards' style (1.7.7): a rounded navy card with the soft sheen,
+ * the title after a short orange bar, the details, and the buttons at the bottom, the one that
+ * goes ahead in an orange pill. Takes [androidx.compose.material3.AlertDialog]'s parameters, so
+ * a call only changes its name; the colours passed in are left for the card's own.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun KwAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    @Suppress("UNUSED_PARAMETER") containerColor: Color = PanelBg,
+    @Suppress("UNUSED_PARAMETER") titleContentColor: Color = TextMain,
+    textContentColor: Color = TextSoft,
+    accent: Color = Purple,
+) {
+    androidx.compose.material3.BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier) {
+        Column(
+            Modifier.fillMaxWidth()
+                .shadow(18.dp, RoundedCornerShape(26.dp), ambientColor = accent.copy(alpha = 0.3f), spotColor = accent.copy(alpha = 0.3f))
+                .clip(RoundedCornerShape(26.dp))
+                .background(CardBrush)
+                .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(26.dp))
+                .padding(horizontal = 22.dp, vertical = 20.dp),
+        ) {
+            if (title != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 4.dp, height = 20.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides TextMain,
+                        androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.titleLarge,
+                    ) { Box(Modifier.weight(1f)) { title() } }
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(14.dp))
+            }
+            if (text != null) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides textContentColor,
+                    androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                ) {
+                    // As Material's AlertDialog: the details take the room left, the buttons stay in sight
+                    // (a dialog with long details scrolls them itself).
+                    Box(Modifier.weight(1f, fill = false)) { text() }
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(18.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (dismissButton != null) {
+                    Box(Modifier.clip(PillShape)) { dismissButton() }
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                }
+                // The button that goes ahead, in a pill of the accent.
+                Box(Modifier.clip(PillShape).background(accent.copy(alpha = 0.16f)).border(1.dp, accent.copy(alpha = 0.55f), PillShape)) {
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
+
+/** A small action in a dialog or card: an outlined pill of [color]. */
+@Composable
+fun PillAction(text: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = if (enabled) color else TextFaint,
+        modifier = Modifier.clip(PillShape).border(1.dp, (if (enabled) color else TextFaint).copy(alpha = 0.5f), PillShape)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp))
+}

@@ -197,7 +197,8 @@ class WalletModel(private val platform: AppPlatform) {
         verifyCoins = { coins -> val s = _state.value; scanner.verifyCoins(s.zpub ?: error("No wallet."), coins, s.endpoint, s.pinned) },
         heldByPools = { pools.lockedOutpoints() + pools.waitingOutpoints().keys },
         poolScripts = { pools.reservedScripts() },
-        onSent = { refresh() })
+        onSent = { sats -> refresh()
+            com.kilombino.kilowallet.app.ui.Celebrate.fire(platform, com.kilombino.kilowallet.app.ui.Celebrate.Kind.JOINBLAKET, com.kilombino.kilowallet.core.ark.Ark.groupSats(sats) + " sats") })
 
     /** Screenshot mode: what the send form starts with (address, amount). */
     var demoSend: Pair<String, Long>? = null
@@ -1054,6 +1055,7 @@ class WalletModel(private val platform: AppPlatform) {
             }.onSuccess { txid ->
                 if (p.draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
                 _state.update { it.copy(send = SendPhase.Sent(txid)) }
+                com.kilombino.kilowallet.app.ui.Celebrate.fire(platform, com.kilombino.kilowallet.app.ui.Celebrate.Kind.ONCHAIN, com.kilombino.kilowallet.core.ark.Ark.groupSats(p.draft.amount) + " sats")
                 refresh()
             }.onFailure { e -> _state.update { it.copy(send = SendPhase.Failed(e.message ?: "The signed PSBT could not be used.")) } }
         }
@@ -1118,6 +1120,8 @@ class WalletModel(private val platform: AppPlatform) {
                     // Its change address counts as handed out now, before any look finds it (#9).
                     if (draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
                     _state.update { it.copy(send = SendPhase.Sent(txid, replaced = draft.replaces != null, cancelled = draft.cancels)) }
+                    if (draft.replaces == null && !draft.cancels)
+                        com.kilombino.kilowallet.app.ui.Celebrate.fire(platform, com.kilombino.kilowallet.app.ui.Celebrate.Kind.ONCHAIN, com.kilombino.kilowallet.core.ark.Ark.groupSats(draft.amount) + " sats")
                     refresh()
                 }.onFailure { e ->
                     _state.update { it.copy(send = SendPhase.Failed(e.message ?: "The broadcast failed.")) }

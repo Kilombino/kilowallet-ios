@@ -89,7 +89,7 @@ fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: 
         val busy = view?.finished == false
         val ready = takes && recipientOk && hotOk && !busy && !preparing
         val start = { jb.start(to.trim(), amount, rate) { started -> if (started) model.go(Screen.JoinBlaket) } }
-        if (askStandsOut) androidx.compose.material3.AlertDialog(
+        if (askStandsOut) KwAlertDialog(
             onDismissRequest = { askStandsOut = false },
             title = { Text("Less privacy with this address", style = MaterialTheme.typography.titleMedium) },
             text = { Text(JB_STANDS_OUT, style = MaterialTheme.typography.bodySmall) },

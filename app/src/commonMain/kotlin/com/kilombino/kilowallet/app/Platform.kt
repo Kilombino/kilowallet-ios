@@ -138,6 +138,11 @@ interface AppPlatform {
     fun scanQrParts(onPart: (String) -> Boolean, onEnd: () -> Unit) {
         scanQr { t -> if (t != null) onPart(t); onEnd() }
     }
+    /**
+     * Play a short sound ([wav]: a payment chime, 1.7.7). iOS: AVAudioPlayer, ambient (it mixes with
+     * other audio and follows the silent switch); elsewhere nothing.
+     */
+    fun playSound(wav: ByteArray) {}
     /** Screenshot mode for CI: which screen to set up with a throwaway demo wallet, or null. */
     val demoScreen: String?
     /** Screenshot mode: tell the CI script the screen has settled. */

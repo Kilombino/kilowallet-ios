@@ -166,7 +166,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     val hide = { t: String -> if (state.hidden) MASK else t }
     val received by ln.received.collectAsState()
     received?.let { (memo, sats) ->
-        AlertDialog(onDismissRequest = { ln.clearReceived() },
+        KwAlertDialog(onDismissRequest = { ln.clearReceived() },
             title = { Text("⚡ Received ${formatSats(sats)} sats", style = MaterialTheme.typography.titleMedium) },
             text = { if (memo.isNotBlank()) Text("“$memo”", style = MaterialTheme.typography.bodySmall) },
             confirmButton = { TextButton(onClick = { ln.clearReceived() }) { Text("OK", color = LnGold) } },
@@ -526,7 +526,7 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
         val feeLimit = ln.feeLimit(payAmount)
         val key = r.offer ?: r.hash
         val inFlight = paying.any { it.key == key }
-        AlertDialog(onDismissRequest = { req = null },
+        KwAlertDialog(onDismissRequest = { req = null },
             title = { Text(if (r.sats > 0) "Pay ${formatSats(r.sats)} sats?" else if (r.offer != null) "Pay this offer?" else "Pay this invoice?",
                 style = MaterialTheme.typography.titleMedium) },
             text = {
@@ -578,7 +578,7 @@ private fun BridgePay(ln: LightningModel, invoice: String, sha: Lnd.PayReq, est:
     LaunchedEffect(Unit) { while (wait > 0) { delay(1_000); wait-- } }
     val feeLimit = ln.feeLimit(est.maxPaySat)
     val pct = ((est.spread * 10_000).toLong() / 100.0).toString()
-    AlertDialog(onDismissRequest = { if (!busy) onCancel() },
+    KwAlertDialog(onDismissRequest = { if (!busy) onCancel() },
         title = { Text("Pay this SHA-256 invoice with BTC?", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -755,7 +755,7 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
         err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Bad) }
     }
     quote?.let { q ->
-        AlertDialog(onDismissRequest = { quote = null },
+        KwAlertDialog(onDismissRequest = { quote = null },
             title = { Text("Pay ${formatSats(q.fee)} sats for an inbound channel of ${formatSats(q.sats)}?", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text("Kilombino's node opens a private channel of ${formatSats(q.sats)} sats towards yours, kept open at least ${info?.minDays ?: 90} days. " +

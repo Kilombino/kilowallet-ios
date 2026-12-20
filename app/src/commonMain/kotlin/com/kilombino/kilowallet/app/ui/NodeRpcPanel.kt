@@ -113,7 +113,7 @@ fun RpcNodePanel(model: WalletModel, platform: AppPlatform) {
         msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✗")) Bad else TextFaint) }
     }
     toTrust?.let { (c, fp) ->
-        AlertDialog(onDismissRequest = { toTrust = null },
+        KwAlertDialog(onDismissRequest = { toTrust = null },
             title = { Text("Is this your node's certificate?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

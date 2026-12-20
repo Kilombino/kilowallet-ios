@@ -159,6 +159,21 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
     override val unlockName: String get() = bridge.unlockName()
 
     @OptIn(ExperimentalForeignApi::class)
+    /** The players of the payment chimes, kept until they finish (1.7.7). */
+    private val players = mutableListOf<platform.AVFAudio.AVAudioPlayer>()
+
+    @OptIn(ExperimentalForeignApi::class)
+    override fun playSound(wav: ByteArray) {
+        runCatching {
+            // Ambient: mixes with other audio and stays quiet with the silent switch, as a UI sound should.
+            platform.AVFAudio.AVAudioSession.sharedInstance().setCategory(platform.AVFAudio.AVAudioSessionCategoryAmbient, null)
+            val p = platform.AVFAudio.AVAudioPlayer(data = wav.toNSData(), error = null)
+            players.removeAll { !it.playing }
+            players += p
+            p.prepareToPlay(); p.play()
+        }
+    }
+
     override fun qrImage(text: String): ImageBitmap? {
         val data = bridge.qrPng(text) ?: return null
         val bytes = data.toByteArray()

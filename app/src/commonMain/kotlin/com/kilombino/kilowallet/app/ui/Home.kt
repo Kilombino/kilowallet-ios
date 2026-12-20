@@ -76,7 +76,6 @@ fun HomeScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
             WalletHeader(model, state, platform)
-            if (!state.simple) MainTabs(tab, hot) { model.selectTab(it) }
         }
         Box(Modifier.weight(1f)) {
             when {
@@ -87,6 +86,8 @@ fun HomeScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                 else -> BtcTab(model, state)
             }
         }
+        // The sections at the bottom of the screen (1.7.7).
+        if (!state.simple) MainTabs(tab, hot, onSettings = { model.go(Screen.Settings) }) { model.selectTab(it) }
     }
 }
 
@@ -336,7 +337,7 @@ private fun ConfBadge(tx: TxConf) {
 private fun MovementDialog(tx: TxConf, onReplace: ((cancel: Boolean) -> Unit)?, onCpfp: (() -> Unit)? = null, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val uri = LocalUriHandler.current
-    AlertDialog(
+    KwAlertDialog(
         onDismissRequest = onClose,
         title = { Text(tx.amount?.let { (if (it > 0) "+" else "") + formatSats(it) + " sats" } ?: "Movement", style = MaterialTheme.typography.titleMedium) },
         text = {

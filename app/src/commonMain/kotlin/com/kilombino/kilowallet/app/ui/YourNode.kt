@@ -153,7 +153,7 @@ fun YourNodePanel(model: WalletModel, state: UiState, platform: AppPlatform) {
         }
     }
     toTrust?.let { (c, fp) ->
-        AlertDialog(onDismissRequest = { toTrust = null },
+        KwAlertDialog(onDismissRequest = { toTrust = null },
             title = { Text("Is this your node's certificate?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

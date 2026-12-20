@@ -187,7 +187,8 @@ class LightningModel(private val platform: AppPlatform) {
             val r = runCatching { pay() }
             payLock.withLock { _paying.value = _paying.value.filterNot { it.key == key } }
             ln?.endBackgroundWork(token)
-            r.onSuccess { _payResult.value = Triple("", sats, true) }
+            r.onSuccess { _payResult.value = Triple("", sats, true)
+                com.kilombino.kilowallet.app.ui.Celebrate.fire(platform, com.kilombino.kilowallet.app.ui.Celebrate.Kind.LIGHTNING, com.kilombino.kilowallet.core.ark.Ark.groupSats(sats) + " sats") }
                 .onFailure { e -> _payResult.value = Triple(Lnd.payError(e), sats, false) }
             runCatching { refreshHere() }
         }

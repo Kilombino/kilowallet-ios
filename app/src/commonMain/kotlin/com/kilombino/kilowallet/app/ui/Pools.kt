@@ -185,7 +185,7 @@ private fun PoolsMessages(pools: PoolsModel, ui: PoolsUi) {
         }
     }
     ui.message?.let { m ->
-        AlertDialog(
+        KwAlertDialog(
             onDismissRequest = pools::dismissMessage,
             text = { Text(reasonText(m), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = pools::dismissMessage) { Text("OK", color = PoolBlue) } },
@@ -357,7 +357,7 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
             style = MaterialTheme.typography.bodySmall, color = PoolBlue)
 
         var confirmLeave by remember { mutableStateOf(false) }
-        if (confirmLeave) AlertDialog(
+        if (confirmLeave) KwAlertDialog(
             onDismissRequest = { confirmLeave = false },
             title = { Text(if (st.creator) "Cancel this pool?" else "Leave this pool?") },
             text = { Text(if (st.creator) "The round is cancelled for everyone in it, and they are told so. Nobody loses anything: " +

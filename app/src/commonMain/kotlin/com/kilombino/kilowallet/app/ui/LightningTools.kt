@@ -122,7 +122,7 @@ internal fun ResizeChannelDialog(c: Lnd.Channel, ln: LightningModel, onDone: () 
         runCatching { withContext(ioDispatcher) { Lnd.estimateSplice(c.point, out, sats, rate, to) } }
             .onSuccess { est = it }.onFailure { estError = it.message }
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDone() },
+    KwAlertDialog(onDismissRequest = { if (!busy) onDone() },
         title = { val name = c.peerAlias.ifBlank { c.peer.take(12) + "…" }; Text("Resize the channel with $name", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -194,7 +194,7 @@ internal fun CloseChannelDialog(c: Lnd.Channel, ln: LightningModel, onDone: () -
     var force by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    AlertDialog(onDismissRequest = { if (!busy) onDone() },
+    KwAlertDialog(onDismissRequest = { if (!busy) onDone() },
         title = { val name = c.peerAlias.ifBlank { c.peer.take(12) + "…" }; Text("Close the channel with $name?", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -252,7 +252,7 @@ internal fun SpeedUpCloseDialog(c: Lnd.Closing, ln: LightningModel, onDone: () -
     var feeOk by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    AlertDialog(onDismissRequest = { if (!busy) onDone() },
+    KwAlertDialog(onDismissRequest = { if (!busy) onDone() },
         title = { Text("Speed up the close", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -341,7 +341,7 @@ internal fun PayOnchainPanel(ln: LightningModel) {
     }
     val sendRate = fee.toLongOrNull() ?: 1
     var sendFeeOk by remember { mutableStateOf(false) }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false; sendFeeOk = false },
+    if (confirm) KwAlertDialog(onDismissRequest = { confirm = false; sendFeeOk = false },
         title = { val n = formatSats(amount.toLongOrNull() ?: 0); Text(if (all) "Send everything ticked?" else "Send $n sats?", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
@@ -418,7 +418,7 @@ internal fun ChannelBackupPanel(model: WalletModel, ln: LightningModel, platform
     }
     val b = file
     val chans = inside
-    if (b != null && chans != null) AlertDialog(onDismissRequest = { file = null; inside = null },
+    if (b != null && chans != null) KwAlertDialog(onDismissRequest = { file = null; inside = null },
         title = { Text("Close the channels in this backup?", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -504,7 +504,7 @@ internal fun MoveOutPanel(ln: LightningModel, platform: AppPlatform) {
         LinkText("MOVE TO ANOTHER PHONE", color = LnGold) { ask = true; msg = null }
         msg?.let { (t, ok) -> Text(t, color = if (ok) Good else Bad, style = MaterialTheme.typography.bodySmall) }
     }
-    if (ask) AlertDialog(onDismissRequest = { ask = false },
+    if (ask) KwAlertDialog(onDismissRequest = { ask = false },
         title = { Text("Move Lightning out of this phone?", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

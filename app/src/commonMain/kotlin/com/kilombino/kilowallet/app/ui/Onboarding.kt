@@ -274,7 +274,7 @@ fun DiceScreen(model: WalletModel) {
         }
     }
     warned?.let { why ->
-        androidx.compose.material3.AlertDialog(
+        KwAlertDialog(
             onDismissRequest = { warned = null },
             title = { Text("These don't look like real dice", style = MaterialTheme.typography.titleMedium) },
             text = { Text(why.joinToString("\n\n") + "\n\nRoll a real die: made-up numbers are far easier to guess than they look.",

@@ -140,7 +140,10 @@ fun ArkTab(model: WalletModel, state: UiState, platform: AppPlatform) {
                             coins.isNotEmpty() -> Ark.withdrawCoins(dest, coins, approved)
                             fromDeposit -> Ark.sendFromDeposit(dest, sats, approved, rate)
                             else -> Ark.send(dest, sats, approved)
-                        }.ifBlank { "Sent." }
+                        }.ifBlank { "Sent." }.also {
+                            // It went out: its celebration (1.7.7).
+                            Celebrate.fire(platform, Celebrate.Kind.ARK, (sats ?: approved)?.let { com.kilombino.kilowallet.core.ark.Ark.groupSats(it) + " sats" } ?: "")
+                        }
                     }
                     sheet = null
                 }
@@ -626,7 +629,7 @@ private fun ArkHistory(items: List<Ark.Movement>, spendable: Long?, hide: (Strin
 @Composable
 private fun ArkMovementDialog(m: Ark.Movement, state: UiState, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    AlertDialog(
+    KwAlertDialog(
         onDismissRequest = onClose,
         title = { Text(m.kind.replaceFirstChar { it.uppercase() }) },
         text = {
@@ -685,7 +688,7 @@ private fun ArkRenewDialog(e: Ark.Estimate, onConfirm: (List<String>?) -> Unit, 
             }
         } else if (sel != null && sel.size == coins.size) quote = e
     }
-    AlertDialog(
+    KwAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Renew your Ark coins?") },
         text = {
@@ -757,7 +760,7 @@ private fun ArkActivate(model: WalletModel, ark: ArkModel) {
     val busy by ark.busy.collectAsState()
 
     whichArk?.let { words ->
-        AlertDialog(
+        KwAlertDialog(
             onDismissRequest = { whichArk = null },
             title = { Text("Which Ark wallet?") },
             text = { Text("These are your BTC wallet's words. An Ark wallet made with them in Kilowallet 1.1.4 or later has " +
@@ -811,7 +814,7 @@ private fun ArkActivate(model: WalletModel, ark: ArkModel) {
 private fun ArkWordsPanel(model: WalletModel) {
     var shown by remember { mutableStateOf<List<String>?>(null) }
     var warn by remember { mutableStateOf(false) }
-    if (warn) AlertDialog(
+    if (warn) KwAlertDialog(
         onDismissRequest = { warn = false },
         title = { Text("Show recovery words?") },
         text = { Text("Anyone who sees these words can take your money. Make sure nobody is looking and nothing is recording the screen.") },
@@ -851,7 +854,7 @@ private fun ArkEmergencyPanel(ark: ArkModel) {
     suspend fun reload() { exits = withContext(ioDispatcher) { Ark.exits() }; lost = withContext(ioDispatcher) { Ark.lostExits() } }
     LaunchedEffect(open) { if (open) reload() }
 
-    if (confirm) AlertDialog(
+    if (confirm) KwAlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Start the emergency exit?") },
         text = {

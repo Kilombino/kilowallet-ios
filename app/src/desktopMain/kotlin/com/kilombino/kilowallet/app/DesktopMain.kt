@@ -34,6 +34,16 @@ fun main() = application {
         override val canScanQr = false
         override fun scanQr(done: (String?) -> Unit) = done(null)
         override val demoScreen: String? = System.getProperty("kw.demo")
+        override fun playSound(wav: ByteArray) {
+            Thread {
+                runCatching {
+                    val ais = javax.sound.sampled.AudioSystem.getAudioInputStream(java.io.ByteArrayInputStream(wav))
+                    val clip = javax.sound.sampled.AudioSystem.getClip()
+                    clip.addLineListener { e -> if (e.type == javax.sound.sampled.LineEvent.Type.STOP) clip.close() }
+                    clip.open(ais); clip.start()
+                }
+            }.apply { isDaemon = true }.start()
+        }
         override val appVersion = "desktop-preview"
         override fun httpGet(url: String, done: (String?) -> Unit) {
             Thread {

@@ -1,5 +1,6 @@
 package com.kilombino.kilowallet.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,8 +45,8 @@ fun App(platform: AppPlatform) {
     val state by model.state.collectAsState()
 
     KilowalletTheme {
-        Surface(Modifier.fillMaxSize(), color = Ink) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Surface(Modifier.fillMaxSize(), color = ScreenBottom) {
+            Box(Modifier.fillMaxSize().background(ScreenBrush).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (val s = state.screen) {
                     Screen.Welcome -> WelcomeScreen(model, state)
                     Screen.Dice -> DiceScreen(model)
@@ -70,8 +71,10 @@ fun App(platform: AppPlatform) {
                     Screen.JoinBlaket -> JoinBlaketScreen(model)
                 }
             }
+            // A payment that just went out: its celebration over everything (1.7.7).
+            CelebrationOverlay()
             state.message?.let { msg ->
-                AlertDialog(
+                KwAlertDialog(
                     onDismissRequest = model::dismissMessage,
                     text = { Text(msg, style = MaterialTheme.typography.bodyMedium) },
                     confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK", color = Purple) } },
@@ -79,7 +82,7 @@ fun App(platform: AppPlatform) {
                 )
             }
             state.certChanged?.let { fp ->
-                AlertDialog(
+                KwAlertDialog(
                     onDismissRequest = {},
                     title = { Text("Server certificate changed", style = MaterialTheme.typography.titleMedium) },
                     text = {

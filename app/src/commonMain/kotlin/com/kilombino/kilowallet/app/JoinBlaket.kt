@@ -73,7 +73,8 @@ class JoinBlaketModel(
     private val heldByPools: () -> Set<String>,
     /** Scripts Kilojoin counts on: never handed out as a JoinBlaket change address. */
     private val poolScripts: () -> Set<List<Byte>>,
-    private val onSent: () -> Unit,
+    /** The round went out: what it paid (a sweep's real amount). */
+    private val onSent: (Long) -> Unit,
 ) {
     /** The round as the screen shows it. */
     data class View(
@@ -285,7 +286,7 @@ class JoinBlaketModel(
         }
         answer = null; job = null
         platform.endJoinBlaketWork(background); background = null
-        if (result is TakerResult.Sent) onSent()
+        if (result is TakerResult.Sent) onSent(v.amount)
     }
 
     // ------------------------------------------------------------------ what the round needs from the app

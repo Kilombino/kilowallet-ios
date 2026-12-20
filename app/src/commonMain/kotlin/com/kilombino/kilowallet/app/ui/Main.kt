@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,14 +57,15 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
             }
         }
         LinkText(if (state.simple) "advanced" else "simple", color = TextSoft) { model.setSimple(!state.simple) }
-        LinkText("⚙", color = TextSoft) { model.go(Screen.Settings) }
+        // Advanced has Settings in the bar at the bottom; simple mode keeps the gear here.
+        if (state.simple) LinkText("⚙", color = TextSoft) { model.go(Screen.Settings) }
         Box(Modifier.size(30.dp).clip(CircleShape).clickable { askLock = true }, contentAlignment = Alignment.Center) {
             Text("⏻", style = MaterialTheme.typography.titleLarge, color = TextSoft)
         }
         Spacer(Modifier.width(4.dp))
         Logo(34)
     }
-    if (askLock) AlertDialog(
+    if (askLock) KwAlertDialog(
         onDismissRequest = { askLock = false },
         title = { Text("Lock Kilowallet?", style = MaterialTheme.typography.titleMedium) },
         text = {
@@ -73,7 +76,7 @@ fun WalletHeader(model: WalletModel, state: UiState, platform: AppPlatform) {
         dismissButton = { TextButton(onClick = { askLock = false }) { Text("CANCEL", color = TextSoft) } },
         containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft,
     )
-    if (askSwitch) AlertDialog(
+    if (askSwitch) KwAlertDialog(
         onDismissRequest = { askSwitch = false },
         title = { Text(if (state.kind == WalletKind.HOT) "Add a watch-only wallet" else "Add a spending wallet", style = MaterialTheme.typography.titleMedium) },
         text = {
@@ -115,25 +118,30 @@ internal fun WalletSwitch(state: UiState, roblo: Boolean = false, onRoblo: () ->
 
 /** BTC | LIGHTNING | KILOJOIN | ARK, each its symbol over its name and its own colour (Android `AdvancedTabs`). */
 @Composable
-fun MainTabs(tab: Tab, hot: Boolean, onSelect: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PanelSoft).padding(4.dp),
+fun MainTabs(tab: Tab, hot: Boolean, onSettings: (() -> Unit)? = null, onSelect: (Tab) -> Unit) {
+    // The bar at the bottom (1.7.7, Kilombino's mock-ups): HOT (or WATCH) · Lightning · Pools · Ark · Settings,
+    // a floating pill; the one shown sits in a pill of its colour.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+            .shadow(16.dp, PillShape).clip(PillShape).background(Color(0xFF141D2F))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), PillShape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val tabs = buildList {
-            add(Triple(Tab.BTC, "⛓" to "BTC", Orange))
+        val tabs = buildList<Triple<Tab?, Pair<String, String>, Color>> {
+            add(Triple(Tab.BTC, if (hot) "🔥" to "HOT" else "👁" to "WATCH", Orange))
             if (hot) {
-                add(Triple(Tab.LIGHTNING, "⚡" to "LIGHTNING", LnGold))
-                add(Triple(Tab.POOLS, "🌀" to "KILOJOIN", PoolBlue))
-                add(Triple(Tab.ARK, "⛵" to "ARK", ArkRed))
+                add(Triple(Tab.LIGHTNING, "⚡" to "Lightning", LnGold))
+                add(Triple(Tab.POOLS, "🌀" to "Pools", PoolBlue))
+                add(Triple(Tab.ARK, "⛵" to "Ark", ArkRed))
             }
+            if (onSettings != null) add(Triple(null, "⚙" to "Settings", Purple))
         }
         tabs.forEach { (t, label, color) ->
             val active = t == tab
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (active) color.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable { onSelect(t) }.padding(vertical = 10.dp),
+                Modifier.weight(1f).clip(PillShape).background(if (active) color.copy(alpha = 0.2f) else Color.Transparent)
+                    .clickable { if (t == null) onSettings?.invoke() else onSelect(t) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(label.first, style = MaterialTheme.typography.titleMedium, color = if (active) color else TextFaint, maxLines = 1)
+                androidx.compose.material3.Text(label.first, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(label.second, style = MaterialTheme.typography.labelSmall, color = if (active) color else TextFaint,
                     maxLines = 1, softWrap = false)
             }

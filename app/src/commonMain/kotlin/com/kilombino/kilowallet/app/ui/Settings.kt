@@ -87,6 +87,11 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                 else "Off. With it on, iOS checks now and then with the app closed and notifies what changed.") {
                 Switch(checked = notify, onCheckedChange = { notify = it; model.setWatchNotify(it) })
             }
+            // The chimes when a payment goes out or comes in (1.7.7).
+            var sounds by remember { mutableStateOf(PaymentSound.enabled(platform)) }
+            SettingRow("Payment sounds", "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.") {
+                Switch(checked = sounds, onCheckedChange = { on -> sounds = on; PaymentSound.setEnabled(platform, on); if (on) PaymentSound.play(platform, sent = false) })
+            }
 
             Text("Refresh", style = MaterialTheme.typography.bodyMedium, color = TextMain)
             Explain("While the app is open")
@@ -226,7 +231,7 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
     }
 
     if (zpubQr) state.zpub?.let { z ->
-        AlertDialog(
+        KwAlertDialog(
             onDismissRequest = { zpubQr = false },
             title = { Text("Show the public key", style = MaterialTheme.typography.titleMedium) },
             text = {
@@ -248,7 +253,7 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
         )
     }
 
-    if (confirmDelete) AlertDialog(
+    if (confirmDelete) KwAlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text(if (hot) "Remove the hot wallet?" else "Forget this wallet?", style = MaterialTheme.typography.titleMedium) },
         text = {
