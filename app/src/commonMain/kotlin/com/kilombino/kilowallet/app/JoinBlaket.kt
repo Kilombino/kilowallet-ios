@@ -96,6 +96,8 @@ class JoinBlaketModel(
     private class Request(
         val recipient: String, val amount: Long, val feeRate: Double,
         val coins: List<TakerCoin>, val changeAddress: String, val changeScript: ByteArray,
+        /** Everything in [coins], no change (1.7.7): the round sets the amount from the makers' real fees. */
+        val sweep: Boolean = false,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -147,7 +149,7 @@ class JoinBlaketModel(
      * unlock, derive the coins' keys and a fresh change address, and start the round.
      * [done] is called with true once the round has started (the caller opens its screen).
      */
-    fun start(recipient: String, amount: Long, feeRate: Double, done: (Boolean) -> Unit) {
+    fun start(recipient: String, amount: Long, feeRate: Double, sweep: Boolean = false, done: (Boolean) -> Unit) {
         val s = wallet()
         val zpub = s.zpub
         if (s.kind != WalletKind.HOT || zpub == null) { _error.value = I18n.tr(NOT_SUPPORTED); done(false); return }
@@ -177,7 +179,7 @@ class JoinBlaketModel(
                 }
                 val words = unlock(I18n.tr(UNLOCK))
                 verifyCoins(coins)
-                withContext(Dispatchers.Default) { request(words, zpub, coins, recipient, amount, feeRate) }
+                withContext(Dispatchers.Default) { request(words, zpub, coins, recipient, amount, feeRate, sweep) }
             }
             _preparing.value = false
             r.onSuccess { req -> done(begin(req)) }
@@ -193,7 +195,7 @@ class JoinBlaketModel(
 
     /** The keys of [coins] (each checked against this wallet's key and its coin's address) and a fresh change address. */
     private fun request(words: Pair<List<String>, String>, zpub: String, coins: List<SpendableUtxo>, recipient: String,
-                        amount: Long, feeRate: Double): Request {
+                        amount: Long, feeRate: Double, sweep: Boolean = false): Request {
         require(coins.isNotEmpty()) { NO_COINS }
         val acct = Bip32.parseExtendedPubKey(zpub)
         val seed = Bip39.toSeed(words.first, words.second)
@@ -212,7 +214,7 @@ class JoinBlaketModel(
             }
         } finally { master.wipe() }
         val change = freshChange(acct)
-        return Request(recipient.trim(), amount, feeRate, taker, JbNetwork.MAINNET.p2wpkhAddress(change), change)
+        return Request(recipient.trim(), amount, feeRate, taker, JbNetwork.MAINNET.p2wpkhAddress(change), change, sweep)
     }
 
     /** A fresh change address of this wallet (native SegWit) that no Kilojoin seat holds. */
@@ -237,7 +239,7 @@ class JoinBlaketModel(
         val j = scope.launch {
             val chain = AppChain()
             val result = try {
-                withContext(ioDispatcher) { TakerSession(Env(chain)).run(TakerRequest(r.recipient, r.amount, r.feeRate, r.coins, r.changeAddress)) }
+                withContext(ioDispatcher) { TakerSession(Env(chain)).run(TakerRequest(r.recipient, r.amount, r.feeRate, r.coins, r.changeAddress, sweep = r.sweep)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -312,7 +314,7 @@ class JoinBlaketModel(
         override suspend fun confirm(plan: TakerPlan): Boolean {
             val d = CompletableDeferred<Boolean>()
             answer = d
-            _view.update { it?.copy(plan = plan) }
+            _view.update { it?.copy(plan = plan, amount = plan.amount) }
             return try { d.await() } finally { _view.update { it?.copy(plan = null) } }
         }
 

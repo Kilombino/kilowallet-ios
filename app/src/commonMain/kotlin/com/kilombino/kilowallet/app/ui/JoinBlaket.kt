@@ -44,7 +44,9 @@ import kotlin.math.roundToLong
  * cost; then the button, which checks the coins, unlocks and starts the round.
  */
 @Composable
-fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: Long, rate: Double) {
+fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: Long, rate: Double,
+                        /** MAX was chosen: pay through JoinBlaket as a sweep, every coin, no change (1.7.7). */
+                        sweep: Boolean = false) {
     val jb = model.joinBlaket
     val mv by jb.market.collectAsState()
     val view by jb.view.collectAsState()
@@ -88,7 +90,7 @@ fun JoinBlaketSendBlock(model: WalletModel, state: UiState, to: String, amount: 
         val hotOk = state.kind == WalletKind.HOT && state.keyType.let { it == null || it == com.kilombino.kilowallet.core.crypto.ScriptType.P2WPKH }
         val busy = view?.finished == false
         val ready = takes && recipientOk && hotOk && !busy && !preparing
-        val start = { jb.start(to.trim(), amount, rate) { started -> if (started) model.go(Screen.JoinBlaket) } }
+        val start = { jb.start(to.trim(), amount, rate, sweep) { started -> if (started) model.go(Screen.JoinBlaket) } }
         if (askStandsOut) KwAlertDialog(
             onDismissRequest = { askStandsOut = false },
             title = { Text("Less privacy with this address", style = MaterialTheme.typography.titleMedium) },
@@ -200,10 +202,18 @@ private fun PlanDetails(p: TakerPlan) {
         Explain(if (p.makers.size == 1) "1 maker with a fidelity bond" else "${p.makers.size} makers with a fidelity bond", color = TextSoft)
         p.makers.forEachIndexed { i, m -> Explain("maker ${i + 1}: fee ${formatSats(m.fee)} sats") }
         Explain("Makers' fees: ${formatSats(p.makerFees)} sats", color = TextSoft)
-        Explain("Mining fee: about ${formatSats(p.miningFeeEstimate)} sats, at most ${formatSats(p.miningFeeMax)} sats (${rate2(p.feeRate)} sat/vB)", color = TextSoft)
-        Text("Total cost: about ${formatSats(p.totalEstimate)} sats, at most ${formatSats(p.totalMax)} sats",
-            style = MaterialTheme.typography.bodyMedium, color = Purple)
-        Explain("From ${p.inputs} coin(s) of yours (${formatSats(p.inputTotal)} sats); the change comes back to this wallet.")
+        if (p.sweep) {
+            // A sweep (MAX, 1.7.7): everything after the makers' real fees and the mining fee; no change.
+            Text("Amount sent: ${formatSats(p.amount)} sats", style = MaterialTheme.typography.bodyMedium, color = TextMain)
+            Explain("Mining fee: ${formatSats(p.miningFeeMax)} sats (${rate2(p.feeRate)} sat/vB)", color = TextSoft)
+            Text("Total cost: ${formatSats(p.totalMax)} sats", style = MaterialTheme.typography.bodyMedium, color = Purple)
+            Explain("All of ${p.inputs} coin(s) of yours (${formatSats(p.inputTotal)} sats) go: no change.")
+        } else {
+            Explain("Mining fee: about ${formatSats(p.miningFeeEstimate)} sats, at most ${formatSats(p.miningFeeMax)} sats (${rate2(p.feeRate)} sat/vB)", color = TextSoft)
+            Text("Total cost: about ${formatSats(p.totalEstimate)} sats, at most ${formatSats(p.totalMax)} sats",
+                style = MaterialTheme.typography.bodyMedium, color = Purple)
+            Explain("From ${p.inputs} coin(s) of yours (${formatSats(p.inputTotal)} sats); the change comes back to this wallet.")
+        }
         if (p.makers.size == 1) Explain("With a single maker, that maker can link your coin to your payment.", color = Warn)
         Explain("Nothing about your coins has left the phone yet. If a maker drops out, another may take its place within these fees.")
     }

@@ -178,7 +178,9 @@ private fun SendForm(model: WalletModel, state: UiState, platform: AppPlatform) 
             model.prepareSend(to, sats, rateValue, all)
         }
         // JoinBlaket (Android 1.6.0): the same payment as a JoinMarket taker, with bonded makers.
-        if (state.kind == com.kilombino.kilowallet.app.WalletKind.HOT && !all) JoinBlaketSendBlock(model, state, to, sats, rateValue)
+        // With MAX on, the JoinBlaket block pays everything as a sweep (no change, 1.7.7).
+        if (state.kind == com.kilombino.kilowallet.app.WalletKind.HOT)
+            JoinBlaketSendBlock(model, state, to, if (all) model.maxSendable(rateValue) else sats, rateValue, sweep = all)
         // Kilojoin: the same payment (and up to 4 more recipients) through a new pool.
         LinkText("or pay through a Kilojoin pool ›", color = Purple) {
             model.payThroughPool(if (to.isBlank() && sats == 0L) emptyList() else listOf(to to sats), rateValue)
