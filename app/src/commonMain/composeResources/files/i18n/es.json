@@ -3408,5 +3408,9 @@
 "Ark payment sent": "Pago Ark enviado",
 "A little chime when a payment goes out and when one comes in. With the app open it follows the media volume; from a notification, the notification volume (silent and vibrate mode keep that one quiet).": "Un pequeño sonido cuando sale un pago y cuando entra uno. Con la app abierta sigue el volumen multimedia; desde una notificación, el de notificaciones (en silencio o vibración ese no suena).",
 "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.": "Un pequeño sonido cuando sale un pago y cuando entra uno. El interruptor de silencio lo calla.",
-"SPACE": "ESPACIO"
+"SPACE": "ESPACIO",
+"ACTIVITY": "ACTIVIDAD",
+"COINS": "MONEDAS",
+"MINED": "MINADO",
+"ADDRESSES": "DIRECCIONES"
 }

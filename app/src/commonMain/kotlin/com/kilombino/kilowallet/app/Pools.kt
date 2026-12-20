@@ -148,6 +148,9 @@ class PoolsModel(
         keepPooledScripts(zpub)
     }
 
+    /** The rounds shown again now (after FREE MY COIN). */
+    fun publishNow() = publish()
+
     private fun publish() {
         _state.update { it.copy(rounds = sessions.values.map { s -> s.state }.sortedByDescending { s -> s.created }, rev = it.rev + 1) }
     }
@@ -292,7 +295,9 @@ class PoolsModel(
      * sent but not seen (its broadcast failed, or it was reorged out) holds them too until it confirms 6 deep or is given up.
      */
     fun lockedOutpoints(): Set<String> = sessions.values.filter { !it.done && it.state.phase in
-        setOf(PoolSession.Phase.CLOSING, PoolSession.Phase.SIGNING, PoolSession.Phase.BROADCAST) }
+        setOf(PoolSession.Phase.CLOSING, PoolSession.Phase.SIGNING, PoolSession.Phase.BROADCAST) &&
+        // A round the user freed by hand (1.7.3) no longer holds them: see [PoolSession.release].
+        !(it.state.phase == PoolSession.Phase.SIGNING && it.freed) }
         .flatMap { s -> s.state.seat.coins.map { it.outpoint } }.toSet()
 
     /** Coins seated in a pool that has not started its round, outpoint → seat key: spendable, at the cost of the seat. */

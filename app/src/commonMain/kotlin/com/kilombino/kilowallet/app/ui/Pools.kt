@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,8 +135,9 @@ fun PoolsScreen(model: WalletModel, state: UiState, platform: AppPlatform, embed
         ForegroundNote()
 
         val mine = ui.rounds
-        val going = mine.filter { it.phase in active }
-        val finished = mine.filter { it.phase !in active }.sortedByDescending { maxOf(it.endedAt, it.sentAt) }
+        // A round freed by hand (FREE MY COIN) is over for the user: HISTORY, though it is still watched (1.7.3).
+        val going = mine.filter { it.phase in active && !it.inHistory }
+        val finished = mine.filter { it.phase !in active || it.inHistory }.sortedByDescending { maxOf(it.endedAt, it.sentAt) }
         // POOLS · IN PROGRESS (n) · HISTORY, as Android 1.4.0; a round waiting on you opens IN PROGRESS.
         var tab by remember { mutableStateOf(when {
             platform.demoScreen?.startsWith("pool-history") == true -> 2
@@ -323,10 +326,13 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
         Text(when (st.phase) {
             PoolSession.Phase.JOINING -> if (st.joinAfter > NostrEvent.nowSeconds())
                 "Joining in ${st.joinAfter - NostrEvent.nowSeconds()} s: a random wait, so your seats don't show up together." else "Asking to join…"
-            PoolSession.Phase.OPEN -> "Waiting for people · $people/${t.maxPeers} · closes in ${remaining(t.expiresAt)}"
+            // The pool's minimum instead of when it closes (1.7.3): what it is waiting for.
+            PoolSession.Phase.OPEN -> "Waiting for people · $people/${t.maxPeers} · min. ${t.minPeers}"
             PoolSession.Phase.VOTING -> "Close now with $people people?"
             PoolSession.Phase.CLOSING -> "Closing with $people people · collecting the equal outputs"
-            PoolSession.Phase.SIGNING -> if (pools.session(st.key)?.reserved == true) "Signed · your coins are held until the round resolves"
+            PoolSession.Phase.SIGNING -> if (st.freedAt > 0) "Signed · you freed your coins"
+                else if (st.holdOver(NostrEvent.nowSeconds())) "Signed · stopped before every signature arrived · your coins are held"
+                else if (pools.session(st.key)?.reserved == true) "Signed · your coins are held until the round resolves"
                 else "Ready: check and sign within ${remaining(st.phaseDeadline)}"
             // Confirmed only 6 deep, and a round whose broadcast failed goes again (Android 1.5.1).
             PoolSession.Phase.BROADCAST -> if (st.reason.startsWith(PoolSession.NOT_SENT)) "Signed · not sent yet, it goes again"
@@ -480,11 +486,7 @@ private fun clock(at: Long): String {
 private fun SignReview(pools: PoolsModel, st: PoolSession.State, platform: AppPlatform) {
     val session = pools.session(st.key)
     val plan = session?.plan()
-    if (session?.reserved == true) {
-        Explain("Signed, and the time to sign is over without every signature. Your coins stay held: the transaction can still " +
-            "go out if the last signatures arrive. They are free once it confirms, or once a coin of the round is spent elsewhere.", color = Warn)
-        return
-    }
+    if (session != null && (session.holdOver || session.reserved)) { HeldRound(pools, st, plan?.coins?.size); return }
     if (st.postedSig && st.terms.v6) { Explain("Signed, and the relay has your signature: you can close the app. Whoever has every " +
         "signature sends the transaction. (${st.sigs.size}/${plan?.coins?.size ?: "?"} coins)"); return }
     if (st.terms.v6 && session?.signed == true) { Explain("Signed. Sending your signature to the relay…"); return }
@@ -817,3 +819,43 @@ private fun demoCoins(): List<SpendableUtxo> = listOf(
     SpendableUtxo("5e".repeat(32), 1, 61_234, 1, 0, 970_100),
     SpendableUtxo("6d".repeat(32), 0, 250_000, 0, 1, 969_000),
 )
+
+/**
+ * Kilojoin v6 (Android 1.7.3): a round we signed that can no longer finish on time. What happened, how many
+ * signatures came in, and that the coins are safe but held; FREE MY COIN drops the hold after asking
+ * ([PoolSession.release]). Nothing is sent, and the round goes on being watched.
+ */
+@Composable
+private fun HeldRound(pools: PoolsModel, st: PoolSession.State, coinsInRound: Int?) {
+    val session = pools.session(st.key) ?: return
+    val many = st.seat.coins.size > 1
+    val freed = st.freedAt > 0
+    val pay = st.creator && st.terms.v5
+    Explain(if (st.calledOff) "The round was called off after you signed: ${st.reason}."
+        else "The time to sign ended before every signature arrived.")
+    coinsInRound?.let { Explain("Signatures arrived for ${st.sigs.size} of $it coins in the round.") }
+    Explain(when {
+        freed && many -> "You freed your coins: they are in your wallet and you can spend them. If the round's transaction still goes out, it shows here."
+        freed -> "You freed your coin: it is in your wallet and you can spend it. If the round's transaction still goes out, it shows here."
+        many -> "Your coins are safe in your wallet, but held: the round's transaction can still go out if the missing signatures arrive. " +
+            "They are free once it confirms, or once a coin of the round is spent elsewhere. To use them now, free them."
+        else -> "Your coin is safe in your wallet, but held: the round's transaction can still go out if the missing signatures arrive. " +
+            "It is free once it confirms, or once a coin of the round is spent elsewhere. To use it now, free it."
+    }, color = if (freed) Good else Warn)
+    if (freed || !session.holdOver) return
+    var ask by remember(st.key) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (ask) KwAlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(if (many) "Free your coins?" else "Free your coin?", style = MaterialTheme.typography.titleMedium) },
+        text = { Text(if (pay) "Nothing is sent: the coin just stops being held, and you can spend it. But if the missing signature " +
+                "turns up later and the round's transaction goes out, the payment is made then: don't pay it again another way meanwhile."
+            else "Nothing is sent: the coin just stops being held, and you can spend it. The round's transaction only pays to your own " +
+                "addresses, so if it still goes out later you lose nothing; a payment you make with this coin meanwhile would then fail.",
+            style = MaterialTheme.typography.bodySmall) },
+        confirmButton = { TextButton(onClick = { ask = false; scope.launch { runCatching { session.release() }; pools.publishNow() } }) {
+            Text(if (many) "FREE MY COINS" else "FREE MY COIN", color = Warn) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("KEEP IT HELD", color = TextSoft) } },
+    )
+    PillAction(if (many) "FREE MY COINS" else "FREE MY COIN", Warn) { ask = true }
+}
