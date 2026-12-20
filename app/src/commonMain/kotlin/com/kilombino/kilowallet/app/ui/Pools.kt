@@ -330,8 +330,11 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
             PoolSession.Phase.OPEN -> "Waiting for people · $people/${t.maxPeers} · min. ${t.minPeers}"
             PoolSession.Phase.VOTING -> "Close now with $people people?"
             PoolSession.Phase.CLOSING -> "Closing with $people people · collecting the equal outputs"
-            PoolSession.Phase.SIGNING -> if (st.freedAt > 0) "Signed · you freed your coins"
-                else if (st.holdOver(NostrEvent.nowSeconds())) "Signed · stopped before every signature arrived · your coins are held"
+            // Android's words (1.7.3), one sentence per case.
+            PoolSession.Phase.SIGNING -> if (st.freedAt > 0) (if (st.seat.coins.size > 1) "Signed · the round stopped · you freed your coins"
+                    else "Signed · the round stopped · you freed your coin")
+                else if (st.holdOver(NostrEvent.nowSeconds())) (if (st.seat.coins.size > 1) "Signed · the round stopped · your coins are held"
+                    else "Signed · the round stopped · your coin is held")
                 else if (pools.session(st.key)?.reserved == true) "Signed · your coins are held until the round resolves"
                 else "Ready: check and sign within ${remaining(st.phaseDeadline)}"
             // Confirmed only 6 deep, and a round whose broadcast failed goes again (Android 1.5.1).

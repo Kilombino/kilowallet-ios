@@ -1857,11 +1857,6 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         const val NOT_SENT = "not sent yet, it goes again"
         /** v6: the reason a signed round past its time to sign keeps, when nothing called it off. */
         const val SIGNED_WAITING = "signed, waiting: the others' signatures, or a coin moving"
-        /** The note for a round freed by hand whose transaction turned up after all: title and text. */
-        fun freedWentOutNote(amount: String): Pair<String, String> =
-            "Coinjoin: a round you freed went out after all" to
-                ("$amount sats pool · its transaction appeared: your mixed coin comes to your wallet as usual, " +
-                    "and a payment made meanwhile with the freed coin will not go through.")
         /** v6: seconds between the reposts of a reserved round's signatures (and its creator's snapshot). */
         var REPOST_EVERY = 86_400L
         /** Seconds between the session's looks at its deadlines. */

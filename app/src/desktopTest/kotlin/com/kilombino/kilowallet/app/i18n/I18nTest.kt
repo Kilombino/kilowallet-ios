@@ -159,6 +159,11 @@ class I18nTest {
 
     /** Not shown, or the same in every language: demo and preference keys, units, numbers, names. */
     private val neutral = listOf(
+        // 1.7.7: the unit's suffix and its sample, the notification's sats pattern, the tabs' compact counts, the
+        // signer names, the letters of the words keyboard, the chimes' files and a preference key, and the pools tab's name.
+        " BTC", "0.00012345 BTC", "12–12 conf", "(?<![\\\\d.])(\\\\d{1,3}(?:[ \\\\u00A0\\\\u202F]\\\\d{3})*) sats\\\\b", ".0k", "k", "12 345.12 345k",
+        "SEEDSIGNER · UR", "COLDCARD · BBQr", "qwertyuiop", "asdfghjkl", "zxcvbnm",
+        "files/pay_sent.wav", "files/pay_received.wav", "payment_sounds", "UNUSED_PARAMETER", "Pools",
         "", "a", "4f", "abandon", "about", "abandon … about", "pulse", "this is live", "receive@es", "bitcoin:", "sp1", "\\\\s+",
         "Kilowallet", "Face ID", "Touch ID", "sats", " sats", "zpub / ypub / xpub", "QR code of the address",
         "github.com/Kilombino/kilowallet-ios", "kilombino.com", "welcome", "create", "restore", "watch", "home", "review",

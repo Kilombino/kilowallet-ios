@@ -56,7 +56,7 @@ object Celebrate {
     enum class Kind(val symbol: String, val color: Long, val title: String) {
         ONCHAIN("✓", 0xFFF7931A, "Payment sent"),
         LIGHTNING("⚡", 0xFFF5B83D, "Lightning payment sent"),
-        JOINBLAKET("🔀", 0xFF34D399, "CoinJoin sent"),
+        JOINBLAKET("🔀", 0xFF34D399, "JoinBlaket payment sent"),
         ARK("⛵", 0xFFE5484D, "Ark payment sent"),
     }
     data class Event(val kind: Kind, val line: String, val at: Long)

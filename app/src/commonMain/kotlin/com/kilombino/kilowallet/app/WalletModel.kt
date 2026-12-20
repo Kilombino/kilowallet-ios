@@ -1111,11 +1111,11 @@ class WalletModel(private val platform: AppPlatform) {
                 }.distinctBy { it.scriptHash }
                 val ep = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
                 val there = runCatching { scanner.gatherUtxos(wanted, ep, prefs.get(pinKey(ep))) }
-                    .getOrElse { error("The spamchain's server can't be reached, so Kilowallet can't check these coins aren't there too. Try again later.") }
+                    .getOrElse { error("The SHA-256 chain's server can't be reached, so Kilowallet can't check these coins aren't there too. Try again later.") }
                     .map { "${it.txid}:${it.vout}" }.toSet()
                 val replayable = p.draft.inputs.filter { "${it.txid}:${it.vout}" in there }
                 require(replayable.isEmpty()) {
-                    "${replayable.size} of these coins also exist on the spamchain: a COLDCARD signature (the old kind) " +
+                    "${replayable.size} of these coins also exist on the SHA-256 chain: a COLDCARD signature (the old kind) " +
                         "could be replayed there. Sign with SeedSigner BTC, or split those coins first."
                 }
                 withContext(Dispatchers.Default) {
