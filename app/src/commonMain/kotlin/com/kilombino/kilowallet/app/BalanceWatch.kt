@@ -41,6 +41,20 @@ object BalanceWatch {
 
     fun forget(p: Prefs, kind: String) = p.put(KEY_LIST + kind, null)
 
+    private val SATS_AMOUNT = Regex("(?<![\\d.])(\\d{1,3}(?:[ \\u00A0\\u202F]\\d{3})*) sats\\b")
+
+    /**
+     * A notification's amounts in the unit the balance shows (1.7.7): with BTC on (the sats/BTC
+     * switch), every "12 345 sats" of the (already translated) text becomes "0.00012345 BTC".
+     */
+    fun inUnit(p: Prefs, text: String): String {
+        if (p.get("ui.balance_btc") != "1") return text   // WalletModel.K_BAL_BTC
+        return SATS_AMOUNT.replace(text) { m ->
+            val v = m.groupValues[1].filter { it.isDigit() }.toLongOrNull() ?: return@replace m.value
+            com.kilombino.kilowallet.core.wallet.formatBtc(v) + " BTC"
+        }
+    }
+
     fun encode(list: List<Entry>): String = list.joinToString(";") { "${it.s},${it.c},${it.u}" }
     fun decode(text: String?): List<Entry> = text?.split(';')?.mapNotNull { e ->
         val f = e.split(','); if (f.size != 3) null else runCatching { Entry(f[0], f[1].toLong(), f[2].toLong()) }.getOrNull()

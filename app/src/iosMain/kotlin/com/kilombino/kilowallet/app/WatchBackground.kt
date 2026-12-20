@@ -21,7 +21,7 @@ fun balanceWatchInBackground(bridge: IosBridge, done: (Boolean) -> Unit) {
             val platform = IosPlatform(bridge, null)
             Tor.electrum = platform.prefs.get("tor.electrum") == "1"
             runCatching { I18n.init(platform.prefs, phoneLanguages()); I18n.ensure(I18n.lang.value) }
-            for (m in BalanceWatch.check(platform)) bridge.watchNotify("Kilowallet", I18n.tr(m))
+            for (m in BalanceWatch.check(platform)) bridge.watchNotify("Kilowallet", BalanceWatch.inUnit(platform.prefs, I18n.tr(m)))
             true
         }.getOrDefault(false)
         done(ok)
