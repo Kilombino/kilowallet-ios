@@ -91,7 +91,13 @@ sealed interface SendPhase {
      * Watch-only: the transaction waits for a signer elsewhere (SeedSigner, Sparrow…). [exported] is
      * the PSBT handed out, kept to check that what comes back is the very same transaction.
      */
-    class Psbt(val draft: SendDraft, val exported: ByteArray, val coins: List<com.kilombino.kilowallet.core.crypto.Psbt.Coin>) : SendPhase
+    class Psbt(val draft: SendDraft, val exported: ByteArray, val coins: List<com.kilombino.kilowallet.core.crypto.Psbt.Coin>,
+               val change: Map<Int, com.kilombino.kilowallet.core.crypto.Psbt.Change> = emptyMap(),
+               /**
+                * The same send for a stock signer (COLDCARD): plain SIGHASH_ALL, made only once none of its coins
+                * was found on the SHA-256 chain ([WalletModel.prepareLegacyPsbt], 1.7.7). Null until then.
+                */
+               val legacy: ByteArray? = null) : SendPhase
     /** [replaced]/[cancelled]: it was a speed-up or a cancellation of an earlier send. */
     data class Sent(val txid: String, val replaced: Boolean = false, val cancelled: Boolean = false) : SendPhase
     data class Failed(val message: String) : SendPhase
@@ -314,6 +320,9 @@ class WalletModel(private val platform: AppPlatform) {
         const val K_SIMPLE = "ui.simple"
         const val K_STREET = "ui.street"
         const val K_BAL_BTC = "ui.balance_btc"
+        /** The SHA-256 chain's Electrum server the COLDCARD check asks (Android's default for that chain). */
+        const val SHA256_HOST = "electrum.blockstream.info"
+        const val SHA256_PORT = 50002
         const val K_REFRESH = "refresh.seconds"
         const val K_GAP = "scan.gap"
         const val K_TOR_ONLY = "tor.only"
@@ -1050,7 +1059,7 @@ class WalletModel(private val platform: AppPlatform) {
                     Address.scriptPubKey(Bip32.derivePath(acct, 1, i).pubkey(), type).contentEquals(o.scriptPubKey)
                 }?.let { i -> n to com.kilombino.kilowallet.core.crypto.Psbt.Change(Bip32.derivePath(acct, 1, i).pubkey(), type, origin?.child(1, i)) }
             }.toMap()
-            SendPhase.Psbt(draft, com.kilombino.kilowallet.core.crypto.Psbt.create(coins, draft.outputs, change), coins)
+            SendPhase.Psbt(draft, com.kilombino.kilowallet.core.crypto.Psbt.create(coins, draft.outputs, change), coins, change)
         }.onSuccess { p -> _state.update { it.copy(send = p) } }
          .onFailure { e -> _state.update { it.copy(send = SendPhase.Failed(e.message ?: "Could not make the PSBT.")) } }
     }
@@ -1066,7 +1075,10 @@ class WalletModel(private val platform: AppPlatform) {
         _state.update { it.copy(send = SendPhase.Signing) }
         scope.launch {
             runCatching {
-                val tx = withContext(Dispatchers.Default) { com.kilombino.kilowallet.core.crypto.Psbt.finish(p.exported, returned, p.coins, p.draft.outputs) }
+                // The signer got either PSBT (same transaction): old-style signatures only count when the
+                // legacy one was made, its coins checked absent from the SHA-256 chain.
+                val tx = withContext(Dispatchers.Default) { com.kilombino.kilowallet.core.crypto.Psbt.finish(p.exported, returned, p.coins, p.draft.outputs,
+                    allowLegacy = p.legacy != null) }
                 scanner.broadcast(tx.rawHex, chainEp(s), chainPin(s))
             }.onSuccess { txid ->
                 if (p.draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
@@ -1074,6 +1086,46 @@ class WalletModel(private val platform: AppPlatform) {
                 com.kilombino.kilowallet.app.ui.Celebrate.fire(platform, com.kilombino.kilowallet.app.ui.Celebrate.Kind.ONCHAIN, com.kilombino.kilowallet.core.ark.Ark.groupSats(p.draft.amount) + " sats")
                 refresh()
             }.onFailure { e -> _state.update { it.copy(send = SendPhase.Failed(e.message ?: "The signed PSBT could not be used.")) } }
+        }
+    }
+
+    /** A message under the PSBT's QR (the COLDCARD check failing, mostly); null when there is none. */
+    private val _psbtNote = MutableStateFlow<String?>(null)
+    val psbtNote: StateFlow<String?> = _psbtNote
+    private var legacyJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * COLDCARD (1.7.7): a stock signer signs the old way (SIGHASH_ALL), which the SHA-256 chain would accept
+     * too. So that PSBT is only made once none of the send's coins is found there (any coin from before the
+     * fork, or received from a replayed transaction, is): asked of an SHA-256 Electrum server.
+     */
+    fun prepareLegacyPsbt() {
+        val p = _state.value.send as? SendPhase.Psbt ?: return
+        if (p.legacy != null || legacyJob?.isActive == true) return
+        val s = _state.value
+        _psbtNote.value = null
+        legacyJob = scope.launch {
+            runCatching {
+                val wanted = p.draft.inputs.map { u ->
+                    s.rows.firstOrNull { it.chainIndex == u.chainIndex && it.index == u.index } ?: error("An input's address is not in the wallet.")
+                }.distinctBy { it.scriptHash }
+                val ep = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
+                val there = runCatching { scanner.gatherUtxos(wanted, ep, prefs.get(pinKey(ep))) }
+                    .getOrElse { error("The spamchain's server can't be reached, so Kilowallet can't check these coins aren't there too. Try again later.") }
+                    .map { "${it.txid}:${it.vout}" }.toSet()
+                val replayable = p.draft.inputs.filter { "${it.txid}:${it.vout}" in there }
+                require(replayable.isEmpty()) {
+                    "${replayable.size} of these coins also exist on the spamchain: a COLDCARD signature (the old kind) " +
+                        "could be replayed there. Sign with SeedSigner BTC, or split those coins first."
+                }
+                withContext(Dispatchers.Default) {
+                    com.kilombino.kilowallet.core.crypto.Psbt.create(p.coins, p.draft.outputs, p.change,
+                        com.kilombino.kilowallet.core.crypto.Psbt.LEGACY_SIGHASH)
+                }
+            }.onSuccess { b ->
+                _state.update { st -> (st.send as? SendPhase.Psbt)?.takeIf { it === p }
+                    ?.let { st.copy(send = SendPhase.Psbt(p.draft, p.exported, p.coins, p.change, b)) } ?: st }
+            }.onFailure { e -> _psbtNote.value = e.message ?: "Could not make the COLDCARD PSBT." }
         }
     }
 
@@ -1090,13 +1142,19 @@ class WalletModel(private val platform: AppPlatform) {
     /** Read the signer's animated QR with the camera, part by part, then [finishPsbt]. */
     fun scanSignedPsbt() {
         val decoder = com.kilombino.kilowallet.core.crypto.Ur.Decoder()
+        // COLDCARD answers in BBQr (B$…) frames (1.7.7).
+        val bbqr = com.kilombino.kilowallet.core.crypto.Bbqr.Decoder()
         var single: String? = null
         platform.scanQrParts(onPart = { text ->
-            if (!text.lowercase().startsWith("ur:")) { single = text; true }
-            else runCatching { decoder.receive(text) }.getOrDefault(false)
+            when {
+                com.kilombino.kilowallet.core.crypto.Bbqr.isFrame(text.trim()) -> runCatching { bbqr.receive(text) }.getOrDefault(false)
+                !text.lowercase().startsWith("ur:") -> { single = text; true }
+                else -> runCatching { decoder.receive(text) }.getOrDefault(false)
+            }
         }, onEnd = {
             val one = single
             when {
+                bbqr.done -> runCatching { bbqr.data() }.onSuccess { finishPsbt(it) }.onFailure { say(it.message ?: "That is not a PSBT.") }
                 one != null -> finishPsbtText(one)
                 runCatching { decoder.psbt() }.isSuccess -> finishPsbt(decoder.psbt())
             }

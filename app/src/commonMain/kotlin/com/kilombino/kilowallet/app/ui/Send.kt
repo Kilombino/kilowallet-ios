@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import com.kilombino.kilowallet.app.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -251,17 +252,38 @@ private fun Review(model: WalletModel, p: SendPhase.Review, platform: AppPlatfor
 @Composable
 private fun PsbtStep(model: WalletModel, p: SendPhase.Psbt, platform: AppPlatform) {
     val clipboard = LocalClipboardManager.current
+    // SeedSigner & co. read ur:crypto-psbt with the unified sighash; a COLDCARD reads BBQr and signs the
+    // old way, so its PSBT is only made once the coins were checked absent from the SHA-256 chain (1.7.7).
+    var coldcard by remember { mutableStateOf(false) }
+    val note by model.psbtNote.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(coldcard, p) { if (coldcard) model.prepareLegacyPsbt() }
+    val legacy = p.legacy
+    val frames: List<String>? = remember(p, coldcard) {
+        if (!coldcard) null else legacy?.let { com.kilombino.kilowallet.core.crypto.Bbqr.encode(it) }
+    }
     val encoder = remember(p) { com.kilombino.kilowallet.core.crypto.Ur.psbtEncoder(p.exported) }
     var part by remember(p) { mutableStateOf(encoder.nextPart()) }
-    // One frame every 300 ms: a signer that missed some still finishes (fountain parts).
-    androidx.compose.runtime.LaunchedEffect(p) { while (true) { kotlinx.coroutines.delay(300); part = encoder.nextPart() } }
+    var frame by remember(p, coldcard) { mutableStateOf(0) }
+    // One frame every 300 ms: a signer that missed some still finishes (fountain parts; BBQr loops).
+    androidx.compose.runtime.LaunchedEffect(p, coldcard) { while (true) { kotlinx.coroutines.delay(300); if (frames != null) frame++ else part = encoder.nextPart() } }
+    val shown = frames?.let { it[frame % it.size] } ?: if (coldcard) null else part.uppercase()
     ScreenColumn {
         BackLink("← edit") { model.editSend() }
         Text("Sign elsewhere", style = MaterialTheme.typography.titleLarge, color = TextMain)
         Explain("1. Scan this animated QR with your signer (SeedSigner, Sparrow, Keystone…). It shows the very " +
             "payment you reviewed and asks for the BLAKE2b unified signature (0x21), which can't be replayed on the " +
             "SHA-256 chain.", color = TextSoft)
-        platform.qrImage(part.uppercase())?.let { qr ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillAction("SEEDSIGNER · UR", if (!coldcard) Orange else TextSoft) { coldcard = false }
+            PillAction("COLDCARD · BBQr", if (coldcard) Orange else TextSoft) { coldcard = true }
+        }
+        if (coldcard) {
+            Explain("A COLDCARD signs the old way (valid on the SHA-256 chain too), so Kilowallet first checks none of these " +
+                "coins exists there: then the signature can't be replayed.", color = TextSoft)
+            note?.let { Explain(it, color = Warn) }
+            if (legacy == null && note == null) Explain("checking the coins on the SHA-256 chain…")
+        }
+        shown?.let { platform.qrImage(it) }?.let { qr ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(Modifier.clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White).padding(12.dp)) {
                     androidx.compose.foundation.Image(qr, contentDescription = "Animated QR of the PSBT", modifier = Modifier.size(280.dp),
@@ -269,8 +291,8 @@ private fun PsbtStep(model: WalletModel, p: SendPhase.Psbt, platform: AppPlatfor
                 }
             }
         }
-        LinkText("copy the PSBT (base64)", color = Orange) {
-            clipboard.setText(AnnotatedString(com.kilombino.kilowallet.core.crypto.Psbt.base64(p.exported)))
+        if (!coldcard || legacy != null) LinkText("copy the PSBT (base64)", color = Orange) {
+            clipboard.setText(AnnotatedString(com.kilombino.kilowallet.core.crypto.Psbt.base64(if (coldcard) legacy!! else p.exported)))
         }
         Explain("2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins " +
             "before anything is sent; one made the old way (valid on the SHA-256 chain too) is refused.", color = TextSoft)
