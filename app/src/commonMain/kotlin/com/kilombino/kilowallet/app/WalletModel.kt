@@ -210,6 +210,22 @@ class WalletModel(private val platform: AppPlatform) {
     /** The wallet's mined rewards still locked (shown under the balance), or null before they were looked up. */
     private val _immature = MutableStateFlow<Scanner.Immature?>(null)
     val immature: StateFlow<Scanner.Immature?> = _immature
+
+    /** Every coin of the wallet on screen, for the COINS tab (1.7.5); null until looked up. */
+    private val _coins = MutableStateFlow<List<com.kilombino.kilowallet.core.wallet.SpendableUtxo>?>(null)
+    val coins: StateFlow<List<com.kilombino.kilowallet.core.wallet.SpendableUtxo>?> = _coins
+    private var coinsJob: kotlinx.coroutines.Job? = null
+
+    /** Look the coins up again (after a look, or when the COINS tab opens). */
+    fun loadCoins() {
+        val s = _state.value
+        if (s.rows.none { it.isUsed }) { _coins.value = emptyList(); return }
+        if (coinsJob?.isActive == true) return
+        coinsJob = scope.launch {
+            runCatching { scanner.gatherUtxos(s.rows.filter { it.isUsed }, chainEp(s), chainPin(s)) }
+                .onSuccess { _coins.value = it }
+        }
+    }
     private var immatureAsked: String? = null
 
     /**

@@ -109,8 +109,8 @@ private fun BtcTab(model: WalletModel, state: UiState) {
         // A JoinBlaket payment going (or just ended): where it is, and the way back to its screen.
         if (hot) JoinBlaketBanner(model)
 
-        if (state.txs.isNotEmpty() || state.scan is ScanPhase.Done) Panel {
-            SectionLabel("movements · confirmations")
+        // ACTIVITY · COINS · MINED · ADDRESSES (Android 1.7.5), ACTIVITY being the movements as before.
+        if (state.txs.isNotEmpty() || state.scan is ScanPhase.Done) WalletTabsPanel(model, state) {
             if (state.txs.isEmpty()) {
                 Explain("No movements yet. Receive to an address from RECEIVE.")
             } else {
