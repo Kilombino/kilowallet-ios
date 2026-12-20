@@ -292,8 +292,9 @@ internal fun TabColumn(content: @Composable () -> Unit) {
 @Composable
 private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, canReplace: Boolean, onReplace: (cancel: Boolean) -> Unit,
                         canCpfp: Boolean = false, onCpfp: () -> Unit = {}, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    // Each movement its own small card, with ↙ in / ↗ out (1.7.7).
+    Row(Modifier.itemCard(onClick), verticalAlignment = Alignment.CenterVertically) {
+        tx.amount?.let { DirectionBadge(it >= 0, Purple); Spacer(Modifier.width(10.dp)) }
         Column(Modifier.weight(1f)) {
             val a = tx.amount
             // A send: what went to the recipient with the fee apart (the total alone looked as if all of it was sent).
