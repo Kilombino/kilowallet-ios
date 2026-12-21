@@ -25,6 +25,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  *  - [hold]: an event is answered OK but stored and delivered only at [release] (a message that comes late).
  */
 class TestRelay : WebSocketFactory {
+    // One in-memory relay answers every address: the wallets in a test use a single relay of their list,
+    // or each event would be sent (and counted) once per address. RelayPoolTest covers several relays.
+    init { Protocol.RELAYS = listOf(Protocol.DEFAULT_RELAY) }
+
     /** Stored events, in arrival order. */
     val stored = CopyOnWriteArrayList<NostrEvent>()
     /** Every event ever published, lost ones included (what each wallet sent). */

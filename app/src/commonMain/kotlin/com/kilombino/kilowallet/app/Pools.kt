@@ -68,6 +68,8 @@ data class PoolsUi(
  * for the short time iOS lets an app finish its work after it leaves the screen. Each round is
  * signed by the user, after the app has checked the transaction ([PoolSession.checkPlan]).
  */
+private const val K_RELAYS = "kilojoin.relays"
+
 class PoolsModel(
     private val platform: AppPlatform,
     private val wallet: () -> UiState,
@@ -89,6 +91,23 @@ class PoolsModel(
     /** Replaced whole on every change, so the sessions' threads always read a complete map. */
     private var sessions: Map<String, PoolSession> = emptyMap()
     private var loadedFor: String? = null
+
+    init { com.kilombino.kilowallet.core.kilojoin.KjRelays.use(com.kilombino.kilowallet.core.kilojoin.KjRelays.parse(prefs.get(K_RELAYS))) }
+
+    /** Settings → Kilojoin relays: the list in use, in order (the defaults when the user made none). */
+    fun relays(): List<String> = com.kilombino.kilowallet.core.kilojoin.KjRelays.current()
+
+    /** Keeps [list] (at least one relay) as this wallet's Kilojoin relays, for pools joined or opened from now on. */
+    fun setRelays(list: List<String>) {
+        val enc = com.kilombino.kilowallet.core.kilojoin.KjRelays.encode(list)
+        prefs.put(K_RELAYS, enc)
+        com.kilombino.kilowallet.core.kilojoin.KjRelays.use(com.kilombino.kilowallet.core.kilojoin.KjRelays.parse(enc))
+    }
+
+    fun resetRelays() = setRelays(com.kilombino.kilowallet.core.kilojoin.KjRelays.DEFAULTS)
+
+    /** Connects to one relay and asks it for pools (through Tor for a .onion, when Tor is on). */
+    suspend fun checkRelay(url: String) = com.kilombino.kilowallet.core.kilojoin.KjRelays.check(url, platform.sockets)
 
     private fun walletKey(zpub: String) = Hashes.sha256(zpub.encodeToByteArray()).toHex().take(12)
     private fun kSessions(zpub: String) = "kilojoin.sessions.${walletKey(zpub)}"
@@ -265,7 +284,7 @@ class PoolsModel(
     private suspend fun fetchPools(sinceSeconds: Long = 2 * Protocol.STALE_AFTER): List<Protocol.Terms> {
         val found = HashMap<String, Protocol.Terms>()
         val lock = kotlinx.coroutines.sync.Mutex()
-        val r = RelayClient(Protocol.RELAY, platform.sockets, { _, ev ->
+        val r = com.kilombino.kilowallet.core.kilojoin.RelayPool(Protocol.relays(), platform.sockets, { _, ev ->
             Protocol.Terms.parse(ev)?.let { t ->
                 lock.lock()
                 try {

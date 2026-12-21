@@ -113,6 +113,7 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                         if (poolsOn) model.pools.setEnabled(false) else model.selectTab(Tab.POOLS)
                     }
                 }
+                if (poolsOn) KjRelaysSettings(model.pools)
             }
 
             TorSettings(model)

@@ -76,7 +76,9 @@ class RelayClient(
     fun connect() {
         // Plain ws:// only to a relay on this machine (tests and the regtest lab run one); anything else is wss://.
         val plain = Regex("^ws://(127\\.0\\.0\\.1|localhost|\\[::1])(:\\d+)?(/.*)?$").matches(url)
-        require(url.startsWith("wss://") || plain) { "only wss:// relays" }
+        // A .onion relay is plain ws inside Tor, which encrypts and authenticates it (the platform's sockets go through Tor).
+        val onion = Regex("^ws://[a-z2-7]{56}\\.onion(:\\d+)?(/.*)?$").matches(url)
+        require(url.startsWith("wss://") || plain || onion) { "only wss:// relays (or ws:// to a .onion)" }
         val listener = object : WebSocketListener {
             override fun onText(text: String) { lastHeard = nowMs(); inbox.trySend(text) }
             override fun onPong() { lastHeard = nowMs() }
@@ -129,11 +131,15 @@ class RelayClient(
     }
 
     /** Opens a subscription; with [waitEose] it returns once the stored events are delivered. */
-    suspend fun subscribe(subId: String, filters: List<JsonObject>, waitEose: Boolean = true, timeoutSec: Long = 15) {
+    suspend fun subscribe(subId: String, filters: List<JsonObject>, waitEose: Boolean = true, timeoutSec: Long = 15): Boolean {
         val f = CompletableDeferred<Unit>()
         if (waitEose) lock.withLock { pendingEose[subId] = f }
-        sendText(JsonArray(listOf(JsonPrimitive("REQ"), JsonPrimitive(subId)) + filters).toString())
-        if (waitEose) withTimeoutOrNull(timeoutSec * 1000) { f.await() } ?: lock.withLock { pendingEose.remove(subId) }
+        val sent = sendText(JsonArray(listOf(JsonPrimitive("REQ"), JsonPrimitive(subId)) + filters).toString())
+        if (!waitEose) return sent
+        // True when the relay said it had sent everything stored (EOSE) in time, and is still there.
+        val got = withTimeoutOrNull(timeoutSec * 1000) { f.await() } != null
+        if (!got) lock.withLock { pendingEose.remove(subId) }
+        return got && connected
     }
 
     /** A WebSocket ping; [lastHeard] moves when the pong comes back. */

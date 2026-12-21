@@ -28,7 +28,9 @@ class RelayRoute(
     override fun open(url: String, listener: WebSocketListener): WebSocket = openIsolated(url, listener, null)
 
     override fun openIsolated(url: String, listener: WebSocketListener, isolation: String?): WebSocket {
-        val port = torPort() ?: return direct(url, listener).also { last = "direct" }
+        // A community Kilojoin Relay by .onion: only through Tor; without it, that relay is skipped (the others carry on).
+        val isOnion = Regex("^ws://[a-z2-7]{56}\\.onion(:\\d+)?(/.*)?$").matches(url)
+        val port = torPort() ?: if (isOnion) throw IllegalStateException("Tor is off: $url needs it") else return direct(url, listener).also { last = "direct" }
         if (url == Protocol.RELAY) {
             val onion = runCatching { viaTor(Protocol.RELAY_ONION, listener, port, isolation) }
             onion.getOrNull()?.let { last = "onion"; return it }

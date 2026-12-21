@@ -631,5 +631,9 @@
  "Pools": "池",
  "Only plain bc1q addresses can be paid through JoinBlaket.": "通过 JoinBlaket 只能付款到普通 bc1q 地址。",
  "only native SegWit (bc1q) addresses look like the makers' outputs": "只有原生 SegWit（bc1q）地址看起来和 maker 的输出一样",
- "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.": "付款发出和收到时会响一声。静音开关可让它不响。"
+ "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.": "付款发出和收到时会响一声。静音开关可让它不响。",
+ "no Kilojoin relay could be reached": "无法连接任何 Kilojoin 中继",
+ "Tor is off: {0} needs it": "Tor 未开启：{0} 需要它",
+ "at least one relay": "至少一个中继",
+ "only wss:// relays (or ws:// to a .onion)": "仅支持 wss:// 中继（或指向 .onion 的 ws://）"
 }

@@ -277,7 +277,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher.limitedParallelism(1))
     private val lock = Mutex()
-    private var relay: RelayClient? = null
+    private var relay: RelayPool? = null
     private var ticker: Job? = null
     private var events: Channel<NostrEvent>? = null
     private val poolKey: ByteArray? get() = s.poolSecret?.let { NostrEvent.secretOf(it) }
@@ -366,7 +366,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
 
     private suspend fun connect() {
         val ch = events
-        val r = RelayClient(Protocol.RELAY, sockets, { _, ev -> ch?.trySend(ev) }, { relay = null }, isolation)
+        val r = RelayPool(Protocol.relaysFor(terms), sockets, { _, ev -> ch?.trySend(ev) }, { relay = null }, isolation)
         r.connect()
         relay = r
         r.subscribe("in", listOf(filter(listOf(Protocol.KIND_MSG), p = joinPub)))
@@ -387,6 +387,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
     private suspend fun ensureConnected() {
         val r = relay
         if (r != null && r.connected) {
+            r.heal() // a relay of the pool that dropped out comes back while the others carry on
             val quiet = nowMs() - r.lastHeard
             // Ping after a quiet minute; nothing back for another minute means a dead link.
             if (quiet < 60_000) return
@@ -1096,7 +1097,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
             "prefix" to s.blindPrefixes[i], "sig" to sig)
         val ev = NostrEvent.sign(fresh, Protocol.KIND_MSG, listOf(listOf("p", terms.creatorPub!!)),
             Nip44.encrypt(o.toString(), Nip44.conversationKey(fresh, Hashes.hexToBytes(terms.creatorPub))))
-        val r = RelayClient(Protocol.RELAY, sockets, { _, _ -> }, {}, "kj-out-" + secureRandomBytes(8).toHex())
+        val r = RelayPool(Protocol.relaysFor(terms), sockets, { _, _ -> }, {}, "kj-out-" + secureRandomBytes(8).toHex())
         return try {
             r.connect()
             val res = r.publish(ev)
@@ -1645,9 +1646,9 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         val conv = Nip44.conversationKey(fresh, Hashes.hexToBytes(creator))
         val ev = NostrEvent.sign(fresh, Protocol.KIND_MSG, listOf(listOf("p", creator)), Nip44.encrypt(o.toString(), conv))
         val acked = CompletableDeferred<Boolean>()
-        val r = RelayClient(Protocol.RELAY, sockets, { _, e ->
-            if (e.pubkey != creator || e.tag("p") != freshPub) return@RelayClient
-            val m = Nip44.decrypt(e.content, conv)?.let { runCatching { J.parse(it) }.getOrNull() } ?: return@RelayClient
+        val r = RelayPool(Protocol.relaysFor(terms), sockets, { _, e ->
+            if (e.pubkey != creator || e.tag("p") != freshPub) return@RelayPool
+            val m = Nip44.decrypt(e.content, conv)?.let { runCatching { J.parse(it) }.getOrNull() } ?: return@RelayPool
             if (m.optStr("type") == "output_ack" && m.optStr("round_id") == round && m.optStr("script") == script) acked.complete(true)
         }, {}, "kj-out-" + secureRandomBytes(8).toHex())
         return try {
@@ -1966,11 +1967,11 @@ class PoolSession(private val env: Env, private val s: State, private val socket
                 return NewPool(Protocol.Terms(id, NostrEvent.pubOf(k), amount, feeRate, maxPeers, timeout, "open", 1, now,
                     // One output each stays v3, which every v3 wallet can join; more need v4; asynchronous rounds v6.
                     minPeers, private, if (async) Protocol.V6 else if (payments.isNotEmpty()) Protocol.V5 else if (outputs > 1) Protocol.V4 else Protocol.V3,
-                    script, maxInputs, NostrEvent.pubOf(ck), blind.public.encode(), outputs, payments, timing),
+                    script, maxInputs, NostrEvent.pubOf(ck), blind.public.encode(), outputs, payments, timing, KjRelays.announce()),
                     k.toHex(), ck.toHex(), blind.encodePrivate())
             }
             return NewPool(Protocol.Terms(id, NostrEvent.pubOf(k), amount, feeRate, maxPeers, now + hours * 3600L, "open", 1, now,
-                minPeers, private, if (v1) Protocol.V1 else Protocol.VERSION, script, maxInputs), k.toHex())
+                minPeers, private, if (v1) Protocol.V1 else Protocol.VERSION, script, maxInputs, relays = KjRelays.announce()), k.toHex())
         }
     }
 }

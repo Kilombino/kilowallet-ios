@@ -630,5 +630,9 @@
  "Kilojoin: a round you freed went out after all": "Kilojoin: una ronda que vas alliberar ha sortit al final",
  "Only plain bc1q addresses can be paid through JoinBlaket.": "Amb JoinBlaket només es pot pagar a adreces bc1q normals.",
  "only native SegWit (bc1q) addresses look like the makers' outputs": "només les adreces SegWit natives (bc1q) s'assemblen a les sortides dels makers",
- "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.": "Un petit so quan surt un pagament i quan n'entra un. L'interruptor de silenci el calla."
+ "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.": "Un petit so quan surt un pagament i quan n'entra un. L'interruptor de silenci el calla.",
+ "no Kilojoin relay could be reached": "no s'ha pogut arribar a cap relay de Kilojoin",
+ "Tor is off: {0} needs it": "Tor està apagat: {0} el necessita",
+ "at least one relay": "almenys un relay",
+ "only wss:// relays (or ws:// to a .onion)": "només relays wss:// (o ws:// a una .onion)"
 }

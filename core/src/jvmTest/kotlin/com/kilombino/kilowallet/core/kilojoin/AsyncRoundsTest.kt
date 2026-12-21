@@ -69,11 +69,12 @@ class AsyncRoundsTest {
     /** What older wallets see: `v` 6, a version none of them accepts (they take 1 to 5 only), so they don't list it. */
     @Test fun olderWalletsSeeAnUnknownVersion() {
         assertEquals("6", (pool().terms.toJson()["v"] as JsonPrimitive).content)
-        // A v5 pool is announced exactly as before: no new field.
+        // A v5 pool is announced as before, plus its creator's relays (a field older wallets don't read).
         val v5 = pool(outputs = 2, payments = listOf(7_000L, 13_000L), async = false).terms.toJson()
         assertEquals("5", (v5["v"] as JsonPrimitive).content); assertFalse("async" in v5)
         assertEquals(setOf("v", "app", "network", "id", "public_key", "denomination", "fee_rate", "min_peers", "max_peers", "private",
-            "timeout", "state", "peers", "script", "max_inputs", "creator", "blind_key", "outputs", "payments"), v5.keys)
+            "timeout", "state", "peers", "script", "max_inputs", "creator", "blind_key", "outputs", "payments") +
+            (if (KjRelays.announce().isEmpty()) emptySet() else setOf("relays")), v5.keys)
         assertEquals(3, pool(async = false).terms.version)
     }
 
