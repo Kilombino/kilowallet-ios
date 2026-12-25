@@ -237,16 +237,30 @@ class LightningModel(private val platform: AppPlatform) {
         private set
     @Volatile private var lastIncoming = 0L
 
-    private fun checkIncoming() {
+    private val incomingLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun checkIncoming() {
+        if (!incomingLock.tryLock()) return
+        try { checkIncomingLocked() } finally { incomingLock.unlock() }
+    }
+
+    private suspend fun checkIncomingLocked() {
         val now = Lnd.host.nowSeconds()
         if (now - lastIncoming < 60) return
         lastIncoming = now
         val addrs = (pref("fund_addrs") ?: "").lines().filter { it.isNotBlank() }
         if (addrs.isEmpty()) return
+        // Android 1.7.9 (#14): through Tor with "Connect to the server through Tor" (Tor is started if it
+        // isn't up), or when it is up anyway: the explorer would otherwise see this phone's address next to
+        // the node's on-chain addresses. Tor wanted and not there: no lookup at all, nothing goes direct.
+        val socks = runCatching { com.kilombino.kilowallet.core.tor.Tor.forLookup() }
+            .getOrElse { return }
+        val net = platform.lightning
         val pending = ArrayList<Lnd.ChainTx>()
         for (a in addrs) {
             val arr = runCatching {
-                val (code, body) = Lnd.host.http("GET", "https://mempool.kilombino.com/api/address/$a/txs", null)
+                val url = "https://mempool.kilombino.com/api/address/$a/txs"
+                val (code, body) = if (net != null) net.request("GET", url, null, socks) else Lnd.host.http("GET", url, null)
                 if (code != 200) null else Json.parseToJsonElement(body) as JsonArray
             }.getOrNull() ?: continue
             for (t in arr.map { it.jsonObject }) {
@@ -418,7 +432,8 @@ class LightningModel(private val platform: AppPlatform) {
 
     private suspend fun refreshHere() {
         if (!Lnd.running) return
-        runCatching { checkIncoming() }
+        // On its own: through Tor it may first wait for Tor to start, and the screen shouldn't.
+        scope.launch { runCatching { checkIncoming() } }
         runCatching {
             val info = Lnd.info()
             link(info.peers)
@@ -520,6 +535,8 @@ class LightningModel(private val platform: AppPlatform) {
 
     /** Screenshot demos: a SHA-256 invoice already priced by the bridge, to show its dialog. */
     var demoBridge: Pair<Lnd.PayReq, com.kilombino.kilowallet.core.ln.Bridge.Estimate>? = null
+    /** Screenshots only: a damaged invoice pasted to pay ("ln-pay-bad"), to show its refusal. */
+    var demoPay: String? = null
 
     /** Screenshot demos: a made-up status, to show each state of the screen. */
     fun setDemo(s: Status) { _status.value = s }

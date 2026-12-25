@@ -3,9 +3,10 @@ import BackgroundTasks
 import UserNotifications
 import KilowalletApp
 
-/// Balance alerts with the app closed (Android's WatchService, as far as iOS allows): a
-/// BGAppRefreshTask that iOS runs when it decides (no fixed interval, about 30 s each) asks the
-/// shared Kotlin code (BalanceWatch.kt) what changed and shows each change as a local notification.
+/// Balance alerts and Settings → Notifications with the app closed (Android's WatchService, as far
+/// as iOS allows): a BGAppRefreshTask that iOS runs when it decides (no fixed interval, often every
+/// 15–30 minutes or more, about 30 s each) asks the shared Kotlin code (BalanceWatch.kt,
+/// ChainAlerts.kt) what changed and shows each change as a local notification.
 enum BalanceWatch {
     static let taskId = "com.kilombino.kilowallet.watch"
 
@@ -24,7 +25,11 @@ enum BalanceWatch {
         }
     }
 
-    static var enabled: Bool { UserDefaults.standard.string(forKey: "kw.watch.notify") == "1" }
+    /// "Tell me when the balance changes", or any alert of Settings → Notifications (ChainAlerts.KEY_ON).
+    static var enabled: Bool {
+        let d = UserDefaults.standard
+        return d.string(forKey: "kw.watch.notify") == "1" || d.string(forKey: "kw.alerts.on") == "1"
+    }
 
     /// The next run, at the earliest in 15 minutes (iOS picks the time).
     static func schedule() {
@@ -38,8 +43,28 @@ enum BalanceWatch {
         if on {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
             schedule()
-        } else {
+        } else if !enabled {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskId)
+        }
+    }
+
+    /// The first alert turned on asks permission to notify; the background refresh stays asked for
+    /// while the balance alerts or any of them are on.
+    static func setAlertsOn(_ on: Bool) { setOn(on) }
+
+    /// One alert of Settings → Notifications. The same [id] replaces the notification shown before
+    /// (one for every block); quiet ones make no sound. Permission is asked first if it wasn't yet.
+    static func alert(id: String, title: String, body: String, sound: Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = sound ? UNNotificationSound.default : nil
+            content.threadIdentifier = "kw-alerts"
+            center.removeDeliveredNotifications(withIdentifiers: [id])
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
         }
     }
 

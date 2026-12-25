@@ -231,9 +231,11 @@ private fun PocketRow(label: String, amount: String, note: String, color: Color)
     }
 }
 
-/** A QR code on white, tappable to copy what it says. */
+/** A QR code on white, tappable to copy what it says; a damaged Lightning invoice or offer is neither shown nor copied (Android 1.7.9, #7). */
 @Composable
 private fun ArkQr(platform: AppPlatform, text: String, qrText: String = text) {
+    val refused = remember(text) { com.kilombino.kilowallet.core.ln.PayCode.copyRefusal(text) }
+    if (refused != null) { Text(refused, style = MaterialTheme.typography.bodySmall, color = Bad); return }
     val clipboard = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }

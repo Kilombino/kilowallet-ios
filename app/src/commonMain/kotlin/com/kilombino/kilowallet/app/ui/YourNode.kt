@@ -9,7 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +30,9 @@ import com.kilombino.kilowallet.app.AppPlatform
 import com.kilombino.kilowallet.app.UiState
 import com.kilombino.kilowallet.app.WalletModel
 import com.kilombino.kilowallet.app.i18n.Text
+import com.kilombino.kilowallet.core.chain.Chain
 import com.kilombino.kilowallet.core.chain.NodeAddress
+import com.kilombino.kilowallet.core.tor.Tor
 import com.kilombino.kilowallet.core.chain.NodeRpcBackend
 import com.kilombino.kilowallet.core.chain.RpcConn
 import kotlinx.coroutines.launch
@@ -182,4 +190,54 @@ fun YourNodePanel(model: WalletModel, state: UiState, platform: AppPlatform) {
             },
             dismissButton = { TextButton(onClick = { toTrust = null; msg = "not trusted: nothing was sent" }) { Text("CANCEL") } })
     }
+}
+
+/**
+ * "One person, one node" (Android's OwnNodeReminder): shown when the app opens while BTC is read
+ * from Kilombino's server. Until a choice is made the wallet doesn't read BTC from it; saving a node
+ * here is the same as in settings, and then the reminder stops. Android 1.7.9 (#14): the switch
+ * "Connect to the server through Tor" in the dialog itself, the same setting as in settings, on by
+ * default here until the user has chosen; it is saved when Kilombino's server is picked.
+ */
+@Composable
+fun OwnNodeReminder(model: WalletModel, state: UiState, platform: AppPlatform) {
+    val host = Chain.DEFAULT_HOST
+    var viaTor by remember { mutableStateOf(Tor.reminderDefault(Tor.available, model.torElectrumChosen(), Tor.electrum)) }
+    // A node saved from the panel inside: the reminder has done its job.
+    LaunchedEffect(state.endpoint, state.scan) { if (state.endpoint.isCustom || model.useRpc()) model.closeNodeReminder() }
+    KwAlertDialog(
+        // Nothing connects until a choice is made: tapping outside does not count as one.
+        onDismissRequest = {},
+        title = { Text("One person, one node") },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("You are reading BTC through $host. Whoever runs a " +
+                    "server sees the addresses you ask about and your IP address. Run your own node and " +
+                    "point the wallet at it: an Electrum server of yours, or your node itself by RPC. Use " +
+                    "$host only in an emergency.", style = MaterialTheme.typography.bodySmall)
+                // One field for whatever the node shows (Fulcrum or the node's RPC), as first in settings.
+                YourNodePanel(model, state, platform)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Connect to the server through Tor", style = MaterialTheme.typography.bodyMedium, color = TextMain)
+                        Explain(if (!Tor.available) "This build has no Tor: a .onion server can't be reached, and this stays off."
+                            else "On by default with Kilombino's server: it never sees this phone's address, and neither do " +
+                                "Lightning's lookups at mempool.kilombino.com. Slower; if Tor doesn't start, nothing is sent " +
+                                "without it. The same switch as in settings.")
+                    }
+                    Switch(checked = viaTor, enabled = Tor.available, onCheckedChange = { viaTor = it })
+                }
+                Text("Until you choose, the wallet does not connect anywhere.",
+                    style = MaterialTheme.typography.bodySmall, color = TextFaint)
+                Text("Once your node is saved this reminder stops. You can change it any time in settings. " +
+                    "Notifications keep working either way.", style = MaterialTheme.typography.bodySmall, color = TextFaint)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { model.consentBtc(viaTor && Tor.available) }) {
+                Text("USE ${host.uppercase()} FOR NOW", color = TextSoft)
+            }
+        },
+        containerColor = PanelBg, titleContentColor = Purple, textContentColor = TextSoft,
+    )
 }

@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "aucun relais Kilojoin n'a pu être joint",
  "Tor is off: {0} needs it": "Tor est désactivé : {0} en a besoin",
  "at least one relay": "au moins un relais",
- "only wss:// relays (or ws:// to a .onion)": "seulement des relais wss:// (ou ws:// vers un .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "seulement des relais wss:// (ou ws:// vers un .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "C’est iOS qui décide quand elles tournent, pas l’app : app fermée, iOS la laisse regarder de temps en temps, jamais sur-le-champ (souvent toutes les 15–30 minutes ou plus ; moins en mode économie d’énergie ou si l’app est rarement ouverte). App ouverte, elles sont vérifiées chaque minute. Chacune est une notification sur cet iPhone : rien n’est enregistré nulle part.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " App fermée, seuls les prix sont vérifiés : le serveur est joint via Tor, qui ne démarre pas en arrière-plan.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "Depuis la source de prix ({0}) : vérifié chaque fois que l’app récupère le prix, toutes les quelques minutes quand elle est ouverte, et lors des vérifications en arrière-plan d’iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Les prix sont désactivés (Réglages → Devise) : aucune alerte de prix n’est vérifiée tant qu’aucune devise n’est activée.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "N’importe quelle adresse, pas seulement celles du portefeuille : l’app interroge ton serveur BTC à son sujet, comme pour celles du portefeuille.",
+ "← back to settings": "← retour aux réglages"
 }

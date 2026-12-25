@@ -62,6 +62,7 @@ fun App(platform: AppPlatform) {
                     Screen.Receive -> ReceiveScreen(model, state, platform)
                     Screen.Send -> SendScreen(model, state, platform)
                     Screen.Settings -> SettingsScreen(model, state, platform)
+                    Screen.Alerts -> AlertsScreen(model, state)
                     is Screen.Replace -> ReplaceScreen(model, state, platform, s.txid, s.cancel)
                     is Screen.ShowWords -> ShowWordsScreen(model, s.words)
                     Screen.Pools -> HomeScreen(model, state, platform)
@@ -71,6 +72,8 @@ fun App(platform: AppPlatform) {
                     Screen.JoinBlaket -> JoinBlaketScreen(model)
                 }
             }
+            // "One person, one node" when the app opens on Kilombino's server (Android's OwnNodeReminder).
+            if (state.remindNode && !state.locked && state.screen == Screen.Home) OwnNodeReminder(model, state, platform)
             // A payment that just went out: its celebration over everything (1.7.7).
             CelebrationOverlay()
             state.message?.let { msg ->

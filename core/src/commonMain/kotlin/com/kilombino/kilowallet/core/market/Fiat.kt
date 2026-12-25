@@ -20,6 +20,10 @@ data class MarketData(
     val fiatPerUsd: Map<String, Double>?,
     val fetchedMs: Long,
     val pollMinutes: Long = MarketFeed.MIN_POLL_MIN,
+    /** The chain's height as the feed saw it (null with an older server). */
+    val height: Long? = null,
+    /** The last few blocks, newest first (Android 1.7.9): what the every-block notification says of one. */
+    val recentBlocks: List<RecentBlock>? = null,
 ) {
     /** Price of one XBT in [fiat] (a [Fiat] code), or null when there is no price or rate. */
     fun xbtIn(fiat: String): Double? = when (fiat) {
@@ -31,6 +35,23 @@ data class MarketData(
     /** Fiat value of [sats] XBT, or null when there is no price yet. */
     fun fiatValue(sats: Long, fiat: String): Double? = xbtIn(fiat)?.let { it * sats / 1e8 }
 }
+
+/**
+ * One recent block as the feed describes it (Android 1.7.9's `RecentBlock`, the fields a
+ * notification uses): how full it is, its pool and its grade from cesspool.lol (null while it is
+ * not graded).
+ */
+data class RecentBlock(
+    val height: Long,
+    /** Seconds since the previous block's header time (null if unknown). */
+    val interval: Long?,
+    val weight: Long,
+    val fullPct: Double,
+    val pool: String?,
+    /** pristine, tainted, foul or raw; null while unknown. */
+    val grade: String?,
+    val sewagePct: Double?,
+)
 
 object MarketFeed {
     const val API = "https://mempool.kilombino.com/api/v1/blake2b/widget"
@@ -44,9 +65,33 @@ object MarketFeed {
         val rates = (o["fiatPerUsd"] as? JsonObject)?.mapNotNull { (k, v) ->
             (v as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it > 0 }?.let { k to it }
         }?.toMap()?.takeIf { it.isNotEmpty() }
+        val blocks = (o["recentBlocks"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
+            (e as? JsonObject)?.let { recentBlock(it) }
+        }?.takeIf { it.isNotEmpty() }
         return MarketData(num("xbtUsd"), num("xbtEur"), rates, fetchedMs,
-            maxOf(num("pollMinutes")?.toLong() ?: MIN_POLL_MIN, MIN_POLL_MIN))
+            maxOf(num("pollMinutes")?.toLong() ?: MIN_POLL_MIN, MIN_POLL_MIN),
+            height = num("height")?.toLong()?.takeIf { it > 0 }, recentBlocks = blocks)
     }
+
+    /** cesspool.lol's grades, cleanest first. */
+    val GRADES = listOf("pristine", "tainted", "foul", "raw")
+
+    /** One entry of `recentBlocks`; null when its essentials are missing. */
+    private fun recentBlock(b: JsonObject): RecentBlock? {
+        fun num(k: String): Double? = (b[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { !it.isNaN() }
+        fun str(k: String): String? = (b[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val height = num("height")?.toLong() ?: return null
+        val weight = num("weight")?.toLong() ?: return null
+        val grade = str("grade")?.lowercase()?.takeIf { it in GRADES }
+        return RecentBlock(height, num("interval")?.toLong(), weight, num("fullPct") ?: (weight / 8000.0),
+            str("pool")?.takeIf { it.isNotBlank() }, grade, if (grade == null) null else num("sewagePct"))
+    }
+
+    /**
+     * The newest block the data shows: its blocks' first (the server's height can be a block ahead
+     * of them for a moment), else the height (an older server).
+     */
+    fun newestBlock(m: MarketData): Long = m.recentBlocks?.firstOrNull()?.height ?: m.height ?: 0L
 }
 
 /**

@@ -117,6 +117,41 @@ object Tor {
     fun proxyIfRunning(): Int? = if (running) port else null
 
     /**
+     * The switch in "One person, one node" before it is touched (Android 1.7.9, #14): on when Tor
+     * can run, unless the user already chose (then what they chose; the dialog comes back at each start).
+     */
+    fun reminderDefault(available: Boolean, chosen: Boolean, current: Boolean): Boolean = available && (!chosen || current)
+
+    /** How a lookup at the explorer goes out ([lookupRoute]). */
+    enum class Route { DIRECT, TOR, START_TOR, NONE }
+
+    /**
+     * The way for Lightning's lookups at mempool.kilombino.com (the node's on-chain addresses, its
+     * transactions), the same setting as the Electrum server's ("Connect to the server through
+     * Tor"): on, Tor is started if it isn't up and nothing is sent without it; off, they go through
+     * Tor only when it is up anyway.
+     */
+    fun lookupRoute(throughTor: Boolean, available: Boolean, running: Boolean): Route = when {
+        running -> Route.TOR
+        !throughTor -> Route.DIRECT
+        available -> Route.START_TOR
+        else -> Route.NONE
+    }
+
+    /**
+     * The SOCKS port for such a lookup, or null to go directly. Throws when the setting wants Tor
+     * and it can't run or didn't come up, so nothing leaves without it. May wait for Tor.
+     */
+    suspend fun forLookup(waitMs: Long = 90_000): Int? = when (lookupRoute(electrum, available, running)) {
+        Route.DIRECT -> null
+        Route.TOR -> proxyIfRunning() ?: throw IllegalStateException(NOT_UP)
+        Route.START_TOR -> startAndWait(waitMs) ?: throw IllegalStateException(NOT_UP)
+        Route.NONE -> throw IllegalStateException(NOT_UP)
+    }
+
+    const val NOT_UP = "Connecting through Tor is on, but Tor is not running on this phone (or did not start): nothing was sent without it."
+
+    /**
      * Starts Tor if it isn't running (a no-op when it is). Null when it is starting or up, else
      * why it could not start. Blocking work runs off the caller's thread.
      */

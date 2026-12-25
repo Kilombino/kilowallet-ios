@@ -157,7 +157,7 @@ private enum class LnSheet { None, Fund, Open, Receive, Pay }
 
 @Composable
 private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: UiState, platform: AppPlatform, model: WalletModel) {
-    var sheet by remember { mutableStateOf(if (ln.demoBridge != null) LnSheet.Pay else LnSheet.None) }
+    var sheet by remember { mutableStateOf(if (ln.demoBridge != null || ln.demoPay != null) LnSheet.Pay else LnSheet.None) }
     var closing by remember { mutableStateOf<Lnd.Channel?>(null) }
     var resizing by remember { mutableStateOf<Lnd.Channel?>(null) }
     var speeding by remember { mutableStateOf<Lnd.Closing?>(null) }
@@ -290,9 +290,15 @@ private fun BalanceLine(label: String, sats: Long, color: Color, hide: (String) 
     note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = TextFaint) }
 }
 
-/** A QR code on white, tappable to copy what it says. */
+/**
+ * A QR code on white, tappable to copy what it says. A Lightning invoice or offer that doesn't hold
+ * together (Android 1.7.9, #7: [com.kilombino.kilowallet.core.ln.PayCode]) is neither shown nor
+ * copied: nobody could pay it, and the screen says so instead.
+ */
 @Composable
 private fun LnQr(platform: AppPlatform, text: String, copy: String = text, size: Int = 240) {
+    val refused = remember(copy) { com.kilombino.kilowallet.core.ln.PayCode.copyRefusal(copy) }
+    if (refused != null) { Text(refused, style = MaterialTheme.typography.bodySmall, color = Bad); return }
     val clipboard = LocalClipboardManager.current
     var copied by remember(copy) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(2000); copied = false } }
@@ -461,12 +467,14 @@ private fun ReceiveLn(ln: LightningModel, platform: AppPlatform, ready: Boolean)
 private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.Channel>) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(ln.demoPay ?: "") }
     var req by remember { mutableStateOf<Lnd.PayReq?>(null) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var paidSats by remember { mutableStateOf<Long?>(null) }
     var viaBridge by remember { mutableStateOf(ln.demoBridge) }
+    // Screenshots: the damaged invoice read as READ INVOICE reads it.
+    LaunchedEffect(Unit) { ln.demoPay?.let { d -> com.kilombino.kilowallet.core.ln.PayCode.payRefusal(d)?.let { msg = it to false } } }
     LaunchedEffect(paidSats) { if (paidSats != null) { delay(4_000); paidSats = null } }
     val paying by ln.paying.collectAsState()
     val payResult by ln.payResult.collectAsState()
@@ -497,6 +505,9 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
                 busy = true
                 val inv = text.removePrefix("lightning:").removePrefix("LIGHTNING:")
                 val offer = Regex("(?i)\\blno1[0-9a-z]+").find(inv)?.value
+                // A damaged code says so here (Android 1.7.9, #7): LND's decode lets a broken offer through,
+                // and only the payment then fails (with an invalid incomplete group).
+                com.kilombino.kilowallet.core.ln.PayCode.payRefusal(offer ?: inv)?.let { msg = it to false; busy = false; return@launch }
                 runCatching { withContext(ioDispatcher) { if (offer != null) Lnd.decodeOffer(offer.lowercase()) else Lnd.decode(inv) } }
                     .onSuccess { r ->
                         if (offer != null || r.blake2b) { req = r; msg = null; return@onSuccess }

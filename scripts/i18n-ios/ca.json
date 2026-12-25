@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "no s'ha pogut arribar a cap relay de Kilojoin",
  "Tor is off: {0} needs it": "Tor està apagat: {0} el necessita",
  "at least one relay": "almenys un relay",
- "only wss:// relays (or ws:// to a .onion)": "només relays wss:// (o ws:// a una .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "només relays wss:// (o ws:// a una .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "Quan es miren ho decideix iOS, no l'app: amb l'app tancada, iOS la deixa mirar de tant en tant, mai a l'instant (sovint cada 15–30 minuts o més; menys en mode de baix consum o si l'app s'obre poc). Amb l'app oberta es miren cada minut. Cadascuna és una notificació en aquest iPhone: no es registra res enlloc.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " Amb l'app tancada només es miren els preus: al servidor s'hi arriba per Tor, que no arrenca en segon pla.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "De l'origen de preus ({0}): es mira cada vegada que l'app demana el preu, cada pocs minuts mentre està oberta, i en les comprovacions en segon pla d'iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Els preus estan desactivats (Ajustos → Moneda): no es mira cap alerta de preu fins que hi hagi una moneda activada.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Qualsevol adreça, no només les del moneder: l'app en pregunta al teu servidor BTC, igual que per les del moneder.",
+ "← back to settings": "← tornar a la configuració"
 }

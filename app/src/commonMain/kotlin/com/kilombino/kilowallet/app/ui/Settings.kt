@@ -87,6 +87,8 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                 else "Off. With it on, iOS checks now and then with the app closed and notifies what changed.") {
                 Switch(checked = notify, onCheckedChange = { notify = it; model.setWatchNotify(it) })
             }
+            // Settings → Notifications (Android 1.7.9).
+            AlertsSettingsRow(model)
             // The chimes when a payment goes out or comes in (1.7.7).
             var sounds by remember { mutableStateOf(PaymentSound.enabled(platform)) }
             SettingRow("Payment sounds", "A little chime when a payment goes out and when one comes in. The silent switch keeps it quiet.") {
@@ -182,6 +184,7 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                         "Slower; if Tor doesn't start, nothing is sent without it. Needs iOS 17 or later.") {
                     Switch(checked = viaTor, enabled = Tor.available, onCheckedChange = { viaTor = it; model.setElectrumThroughTor(it) })
                 }
+                if (Tor.available) Explain("Lightning's lookups at mempool.kilombino.com follow this switch too: on, they start Tor and go through it.")
                 Text("Pinned certificate (SHA-256):", style = MaterialTheme.typography.bodySmall, color = TextSoft)
                 Text(state.pinned?.let { chunked(it) } ?: "none yet — trusted on first connection",
                     style = MaterialTheme.typography.bodySmall, color = TextFaint)

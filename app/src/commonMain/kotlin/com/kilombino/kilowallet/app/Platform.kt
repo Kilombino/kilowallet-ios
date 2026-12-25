@@ -170,6 +170,16 @@ interface AppPlatform {
      * for permission to notify when turned on).
      */
     fun scheduleBalanceWatch(on: Boolean) {}
+    /**
+     * Settings → Notifications (Android 1.7.9) on or off: iOS's background refresh is asked for while
+     * any alert is set, and permission to notify is asked when the first one is turned on.
+     */
+    fun scheduleAlerts(on: Boolean) {}
+    /**
+     * One of those alerts as a local notification now. [id]: the same event replaces the one shown
+     * before (one notification for every block); [sound] off shows it quietly.
+     */
+    fun notifyAlert(id: String, title: String, body: String, sound: Boolean) {}
     /** Calls [action] each time the app comes back to the foreground (iOS: after being suspended). */
     fun onForeground(action: () -> Unit) {}
     /**

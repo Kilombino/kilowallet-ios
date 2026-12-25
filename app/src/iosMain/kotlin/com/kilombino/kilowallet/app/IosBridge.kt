@@ -94,6 +94,10 @@ interface IosBridge {
     fun watchNotify(title: String, body: String)
     /** BGAppRefreshTask on (asks permission to notify) or off. */
     fun watchSchedule(on: Boolean)
+    /** Settings → Notifications: a local notification now, replacing the one with the same [id]; quiet without [sound]. */
+    fun alertNotify(id: String, title: String, body: String, sound: Boolean)
+    /** Settings → Notifications set (asks permission to notify, keeps the background refresh asked for) or all off. */
+    fun alertsSchedule(on: Boolean)
 
     // ---- Tor (iosApp/iosApp/ArtiEngine.swift): Arti linked in as KilombinoTor.xcframework
 

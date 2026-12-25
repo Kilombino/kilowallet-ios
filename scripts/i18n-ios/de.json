@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "kein Kilojoin-Relay erreichbar",
  "Tor is off: {0} needs it": "Tor ist aus: {0} braucht es",
  "at least one relay": "mindestens ein Relay",
- "only wss:// relays (or ws:// to a .onion)": "nur wss://-Relays (oder ws:// zu einer .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "nur wss://-Relays (oder ws:// zu einer .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "Wann sie laufen, entscheidet iOS, nicht die App: Bei geschlossener App lässt iOS sie ab und zu nachsehen, nie sofort (oft alle 15–30 Minuten oder seltener; noch seltener im Stromsparmodus oder wenn die App selten geöffnet wird). Bei geöffneter App wird jede Minute nachgesehen. Jede ist eine Benachrichtigung auf diesem iPhone: Nirgends wird etwas registriert.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " Bei geschlossener App werden nur Preise geprüft: Der Server wird über Tor erreicht, und Tor startet nicht im Hintergrund.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "Aus dem Preis-Feed ({0}): geprüft, sobald die App den Preis abruft, alle paar Minuten bei geöffneter App und bei den Hintergrundprüfungen von iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Preise sind aus (Einstellungen → Währung): Keine Preiswarnung wird geprüft, bis eine Währung an ist.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Jede Adresse, nicht nur die der Wallet: Die App fragt deinen BTC-Server danach, wie bei den eigenen Adressen der Wallet.",
+ "← back to settings": "← zurück zu den Einstellungen"
 }

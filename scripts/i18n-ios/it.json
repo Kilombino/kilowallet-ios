@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "nessun relay Kilojoin raggiungibile",
  "Tor is off: {0} needs it": "Tor è spento: {0} ne ha bisogno",
  "at least one relay": "almeno un relay",
- "only wss:// relays (or ws:// to a .onion)": "solo relay wss:// (o ws:// verso un .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "solo relay wss:// (o ws:// verso un .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "Quando vengono controllati lo decide iOS, non l'app: con l'app chiusa iOS la lascia guardare ogni tanto, mai subito (spesso ogni 15–30 minuti o più; meno in modalità risparmio energetico o se l'app si apre di rado). Con l'app aperta si controllano ogni minuto. Ognuno è una notifica su questo iPhone: non viene registrato nulla da nessuna parte.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " Con l'app chiusa si controllano solo i prezzi: il server si raggiunge tramite Tor, che non parte in background.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "Dalla fonte dei prezzi ({0}): controllato ogni volta che l'app chiede il prezzo, ogni pochi minuti mentre è aperta, e nei controlli in background di iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "I prezzi sono disattivati (Impostazioni → Valuta): nessun avviso di prezzo viene controllato finché non c'è una valuta attiva.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Qualsiasi indirizzo, non solo quelli del portafoglio: l'app lo chiede al tuo server BTC, come per quelli del portafoglio.",
+ "← back to settings": "← torna alle impostazioni"
 }

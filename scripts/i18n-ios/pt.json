@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "não foi possível alcançar nenhum relay do Kilojoin",
  "Tor is off: {0} needs it": "O Tor está desligado: {0} precisa dele",
  "at least one relay": "pelo menos um relay",
- "only wss:// relays (or ws:// to a .onion)": "apenas relays wss:// (ou ws:// para um .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "apenas relays wss:// (ou ws:// para um .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "Quem decide quando correm é o iOS, não a app: com a app fechada, o iOS deixa-a ver de vez em quando, nunca de imediato (muitas vezes a cada 15–30 minutos ou mais; menos no modo de pouca energia ou se a app for pouco aberta). Com a app aberta são vistos a cada minuto. Cada um é uma notificação neste iPhone: nada é registado em lado nenhum.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " Com a app fechada só se veem os preços: o servidor é alcançado por Tor, que não arranca em segundo plano.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "Da fonte de preços ({0}): visto sempre que a app pede o preço, a cada poucos minutos enquanto está aberta, e nas verificações em segundo plano do iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Os preços estão desligados (Definições → Moeda): nenhum alerta de preço é visto até haver uma moeda ligada.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Qualquer endereço, não só os da carteira: a app pergunta por ele ao teu servidor BTC, tal como pelos da carteira.",
+ "← back to settings": "← voltar às definições"
 }

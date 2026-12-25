@@ -57,6 +57,8 @@ sealed interface Screen {
     data object Receive : Screen
     data object Send : Screen
     data object Settings : Screen
+    /** Settings → Notifications (Android 1.7.9): price, block height, a transaction, any address, difficulty, every block. */
+    data object Alerts : Screen
     /** Speed up ([cancel] false) or cancel an unconfirmed send of this wallet by replacing it (RBF). */
     data class Replace(val txid: String, val cancel: Boolean) : Screen
     /** Speed up an incoming transaction that is stuck by spending our output of it (child pays for parent). */
@@ -155,6 +157,11 @@ data class UiState(
     val roblo: Boolean = false,
     /** 🫙 JM (the JoinMarket wallet, read-only) is on screen. */
     val jam: Boolean = false,
+    /**
+     * "One person, one node" is up (Android's OwnNodeReminder): the app opened while BTC is read from
+     * Kilombino's server; the wallet waits for a choice before it reads BTC from there.
+     */
+    val remindNode: Boolean = false,
 ) {
     /** One XBT in [fiat], or null (off, or no price yet). */
     val perCoin: Double? get() = if (fiat == Fiat.OFF) null else market?.xbtIn(fiat)
@@ -382,13 +389,20 @@ class WalletModel(private val platform: AppPlatform) {
             refreshSeconds = prefs.get(K_REFRESH)?.toIntOrNull() ?: 300,
             gapLimit = prefs.get(K_GAP)?.toIntOrNull()?.coerceIn(5, 200) ?: 20,
             market = prefs.get(K_MARKET)?.let { j -> runCatching { MarketFeed.parse(j, prefs.get(K_MARKET_AT)?.toLongOrNull() ?: 0L) }.getOrNull() },
+            // Each start on Kilombino's server asks first (Android: it comes back at each start).
+            remindNode = kind != null && zpub != null && platform.demoScreen == null && !endpoint.isCustom && !useRpc(),
         )
-        if (kind != null && zpub != null) scan()
+        if (kind != null && zpub != null && !_state.value.remindNode) scan()
         refreshPrice()
         if (platform.demoScreen == null) pools.attach()
         // A Roblosats payment held in a channel: the node comes up whichever wallet is on screen.
         if (platform.demoScreen == null && (kind == WalletKind.HOT || robloLn?.live() == true)) lightning.resume()
         if (platform.demoScreen == null && kind == WalletKind.HOT) ark.resume()
+        // Settings → Notifications while the app is open (Android 1.7.9): a look every minute, and on coming back.
+        if (platform.demoScreen == null) {
+            scope.launch { delay(8_000); while (true) { checkAlerts(); delay(60_000) } }
+            platform.onForeground { checkAlerts() }
+        }
         robloLn?.let { r ->
             // Each time the node is running again, the held payments are followed again.
             scope.launch { lightning.status.collect { if (it is LightningModel.Status.Running) r.resume() } }
@@ -467,6 +481,8 @@ class WalletModel(private val platform: AppPlatform) {
             if (parsed.xbtUsd == null) return@launch
             prefs.put(K_MARKET, body); prefs.put(K_MARKET_AT, now.toString())
             _state.update { it.copy(market = parsed) }
+            // Price alerts look at every fresh answer (they say nothing when no line was crossed).
+            deliverAlerts(ChainAlerts.onPrice(prefs, parsed))
         }
     }
 
@@ -503,7 +519,7 @@ class WalletModel(private val platform: AppPlatform) {
             s.kind == null -> Screen.Welcome
             s.screen == Screen.PoolCreate || s.screen is Screen.PoolJoin -> Screen.Pools
             s.screen == Screen.PoolPay -> Screen.Send
-            s.screen == Screen.TorLog -> Screen.Settings
+            s.screen == Screen.TorLog || s.screen == Screen.Alerts -> Screen.Settings
             else -> Screen.Home
         })
     }
@@ -788,6 +804,7 @@ class WalletModel(private val platform: AppPlatform) {
     fun refresh() {
         refreshPrice()
         val s = _state.value
+        if (s.remindNode) return
         if (s.scan is ScanPhase.Scanning || s.refreshing) return
         if (s.rows.isEmpty() && s.scan !is ScanPhase.Done) { scan(); return }
         val zpub = s.zpub ?: return
@@ -855,11 +872,109 @@ class WalletModel(private val platform: AppPlatform) {
         prefs.put(K_TOR_ONLY, if (on) null else "0")
     }
 
-    /** "Connect to the server through Tor": every Electrum server through Tor; scans again that way. */
-    fun setElectrumThroughTor(on: Boolean) {
+    /**
+     * "Connect to the server through Tor": every Electrum server through Tor, and Lightning's lookups at
+     * mempool.kilombino.com (Android 1.7.9); scans again that way. Kept as "1" or "0", so the
+     * "One person, one node" dialog knows the user chose ([torElectrumChosen]).
+     */
+    fun setElectrumThroughTor(on: Boolean, rescan: Boolean = true) {
         com.kilombino.kilowallet.core.tor.Tor.electrum = on
-        prefs.put(K_TOR_ELECTRUM, if (on) "1" else null)
-        if (_state.value.zpub != null) scan()
+        prefs.put(K_TOR_ELECTRUM, if (on) "1" else "0")
+        if (rescan && _state.value.zpub != null && !_state.value.remindNode) scan()
+    }
+
+    /** Whether the user has ever set "Connect to the server through Tor" (in settings or in "One person, one node"). */
+    fun torElectrumChosen(): Boolean = prefs.get(K_TOR_ELECTRUM) != null
+
+    /**
+     * "USE … FOR NOW" in "One person, one node": the Tor switch as set there (the same setting as in
+     * settings), then the wallet reads BTC from Kilombino's server.
+     */
+    fun consentBtc(viaTor: Boolean) {
+        setElectrumThroughTor(viaTor, rescan = false)
+        closeNodeReminder()
+    }
+
+    /** The reminder is done (a choice was made, or a node of the user's saved): the wallet reads BTC. */
+    fun closeNodeReminder() {
+        if (!_state.value.remindNode) return
+        _state.update { it.copy(remindNode = false) }
+        if (_state.value.zpub != null && platform.demoScreen == null) scan()
+    }
+
+    // ------------------------------------------------------------------ Settings → Notifications (Android 1.7.9)
+
+    fun alertsConfig(): ChainAlerts.Config = ChainAlerts.config(prefs)
+
+    /** Saves the alerts; the first one turned on asks iOS for permission to notify and for its background refresh. */
+    fun saveAlerts(c: ChainAlerts.Config) {
+        val was = ChainAlerts.enabled(prefs)
+        ChainAlerts.save(prefs, c)
+        if (c.any != was || c.any) platform.scheduleAlerts(c.any)
+        if (c.any) checkAlerts()
+    }
+
+    fun sendTestAlert() = deliverAlerts(listOf(ChainAlerts.test(prefs)))
+
+    /** What the screen says about when the alerts run on this iPhone. */
+    fun alertsWhen(): String {
+        val s = _state.value
+        val viaTor = com.kilombino.kilowallet.core.tor.Tor.electrum || com.kilombino.kilowallet.core.chain.isOnionHost(s.endpoint.host)
+        return "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once " +
+            "(often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is " +
+            "open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere." +
+            if (viaTor) " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background." else ""
+    }
+
+    /** Each alert as a notification, in the app's language and the unit the balance shows. */
+    private fun deliverAlerts(list: List<ChainAlerts.Alert>) {
+        for (a in list) platform.notifyAlert(a.id, BalanceWatch.inUnit(prefs, I18n.tr(a.title)), BalanceWatch.inUnit(prefs, I18n.tr(a.body)), a.sound)
+    }
+
+    private val alertsLock = kotlinx.coroutines.sync.Mutex()
+    private var feedTriedMs = 0L
+
+    /**
+     * One look at the BTC server for the chain alerts, with the app open (iOS keeps no connection
+     * in the background). Always the Electrum server, as on Android (any address or transaction,
+     * not only the wallet's), with its pinned certificate and through Tor if set.
+     */
+    fun checkAlerts() {
+        if (platform.demoScreen != null || !ChainAlerts.config(prefs).watchesChain) return
+        scope.launch(Dispatchers.Default) {
+            if (!alertsLock.tryLock()) return@launch
+            try {
+                val ep = _state.value.endpoint
+                val client = com.kilombino.kilowallet.core.chain.ElectrumClient(ep, prefs.get(pinKey(ep)), platform.transports)
+                val out = try {
+                    client.connect()
+                    ChainAlerts.check(prefs, client, feed = ::feedForBlock, waitForFeed = true)
+                } finally { runCatching { client.close() } }
+                withContext(Dispatchers.Main) { deliverAlerts(out) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (t: Throwable) {
+            } finally { alertsLock.unlock() }
+        }
+    }
+
+    /**
+     * The price feed's answer for block [tip] (its blocks' pool, fullness and grade, for the every-block
+     * notification), asked only while the data shown is older than that block and at most every 20 s.
+     * The height goes in the query so every phone asking for that block shares one cached answer.
+     */
+    private suspend fun feedForBlock(tip: Long): MarketData? {
+        val s = _state.value
+        if (s.fiat == Fiat.OFF) return null
+        s.market?.takeIf { MarketFeed.newestBlock(it) >= tip }?.let { return it }
+        val now = nowMs()
+        if (now - feedTriedMs < 20_000L) return s.market
+        feedTriedMs = now
+        val body = suspendCancellableCoroutine<String?> { c -> platform.httpGet(MarketFeed.API + "?tip=$tip") { c.resume(it) } } ?: return s.market
+        val parsed = runCatching { MarketFeed.parse(body, now) }.getOrNull()?.takeIf { it.xbtUsd != null } ?: return s.market
+        prefs.put(K_MARKET, body); prefs.put(K_MARKET_AT, now.toString())
+        _state.update { it.copy(market = parsed) }
+        deliverAlerts(ChainAlerts.onPrice(prefs, parsed))
+        return parsed
     }
 
     // ------------------------------------------------------------------ your own node by RPC
@@ -1587,6 +1702,25 @@ class WalletModel(private val platform: AppPlatform) {
                         platform.markReady(screen)
                     }
                     "settings-notify" -> { prefs.put(BalanceWatch.KEY_ON, "1"); go(Screen.Settings); platform.markReady(screen) }
+                    "alerts" -> {
+                        // Settings → Notifications with one of each (public test values: the BIP-173 address, the genesis coinbase).
+                        ChainAlerts.save(prefs, ChainAlerts.Config(
+                            prices = listOf(ChainAlerts.PriceAlert("demo-p1", "USD", true, 400.0), ChainAlerts.PriceAlert("demo-p2", "EUR", false, 280.0)),
+                            heights = listOf(990_000L),
+                            txs = listOf(ChainAlerts.TxWatch("4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b", 3)),
+                            addresses = listOf(ChainAlerts.AddressWatch("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")),
+                            difficulty = true, everyBlock = ChainAlerts.BLOCKS_QUIET))
+                        go(Screen.Alerts); platform.markReady(screen)
+                    }
+                    "node-reminder" -> { _state.update { it.copy(remindNode = true) }; platform.markReady(screen) }
+                    "ln-pay-bad" -> {
+                        // LND's own BOLT 11 test vector with two 'q' more in its payment hash: the checksum no longer matches.
+                        val v = "lnbc20m1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaqtq2v93xxer9vczq8v93xxeqv72xr42ca60022jqu6fu73n453tmnr0ukc0pl0t23w7eavtensjz0j2wcu7nkxhfdgp9y37welajh5kw34mq7m4xuay0a72cwec8qwgqt5vqht"
+                        lightning.chainTip = 979_937
+                        lightning.demoPay = v.replaceFirst("pp5qqqsyq", "pp5qqqqqsyq")
+                        lightning.setDemo(demoLightning("ln-running"))
+                        selectTab(Tab.LIGHTNING); platform.markReady(screen)
+                    }
                     "ln-starting", "ln-running", "ln-failed" -> {
                         lightning.chainTip = 979_937
                         lightning.setDemo(demoLightning(screen))

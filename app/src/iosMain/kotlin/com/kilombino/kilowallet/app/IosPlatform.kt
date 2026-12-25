@@ -54,7 +54,7 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
     init {
         lab?.takeIf { it["coord"] != null }?.let { l -> com.kilombino.kilowallet.core.ln.Lnd.lab = com.kilombino.kilowallet.core.ln.Lnd.Lab("${l["onion"]}:29444", l["coord"] ?: "", "${l["onion"]}:9735") }
         // Tor when the app was built with Arti; screenshot demos only for the live ones.
-        if (bridge.torAvailable() && (demoScreen == null || demoScreen in TOR_DEMOS || lab != null)) {
+        if (bridge.torAvailable() && (demoScreen == null || demoScreen.substringBefore('@') in TOR_DEMOS || lab != null)) {
             val t = IosTor(bridge)
             Tor.host = t.host
             Tor.engine = t.engine
@@ -187,6 +187,10 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
         override fun onEnd() = onEnd()
     })
     override fun markReady(name: String) = bridge.markReady(name)
+    // Balance alerts and Settings → Notifications with the app closed (iosApp/iosApp/BalanceWatch.swift).
+    override fun scheduleBalanceWatch(on: Boolean) { if (demoScreen == null) bridge.watchSchedule(on) }
+    override fun scheduleAlerts(on: Boolean) { if (demoScreen == null) bridge.alertsSchedule(on) }
+    override fun notifyAlert(id: String, title: String, body: String, sound: Boolean) = bridge.alertNotify(id, title, body, sound)
     override val appVersion: String get() = bridge.appVersion()
     override fun httpGet(url: String, done: (String?) -> Unit) = bridge.httpGet(url) { done(it) }
     override fun saveFile(name: String, data: ByteArray, done: (String?) -> Unit) = bridge.saveFile(name, data.toNSData()) { done(it) }
@@ -210,7 +214,7 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
 }
 
 /** Screenshot demos that run the real Tor. */
-private val TOR_DEMOS = setOf("ln-live", "tor-live", "tor-log", "jb-live", "roblo-live")
+private val TOR_DEMOS = setOf("ln-live", "tor-live", "tor-log", "jb-live", "roblo-live", "node-reminder")
 
 @OptIn(ExperimentalForeignApi::class)
 private fun NSData.toByteArray(): ByteArray {

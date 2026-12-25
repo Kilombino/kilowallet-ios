@@ -389,6 +389,8 @@ final class Bridge: NSObject, IosBridge {
 
     func watchNotify(title: String, body: String) { BalanceWatch.notify(title: title, body: body) }
     func watchSchedule(on: Bool) { BalanceWatch.setOn(on) }
+    func alertNotify(id: String, title: String, body: String, sound: Bool) { BalanceWatch.alert(id: id, title: title, body: body, sound: sound) }
+    func alertsSchedule(on: Bool) { BalanceWatch.setAlertsOn(on) }
 
     // MARK: Tor (ArtiEngine.swift: KilombinoTor.xcframework)
 

@@ -635,5 +635,11 @@
  "no Kilojoin relay could be reached": "无法连接任何 Kilojoin 中继",
  "Tor is off: {0} needs it": "Tor 未开启：{0} 需要它",
  "at least one relay": "至少一个中继",
- "only wss:// relays (or ws:// to a .onion)": "仅支持 wss:// 中继（或指向 .onion 的 ws://）"
+ "only wss:// relays (or ws:// to a .onion)": "仅支持 wss:// 中继（或指向 .onion 的 ws://）",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "何时检查由 iOS 决定，而不是应用：应用关闭时，iOS 只会不时让它查看一下，从不即时（通常每 15–30 分钟或更久；在低电量模式下或很少打开应用时更少）。应用打开时每分钟检查一次。每条提醒都是这台 iPhone 上的本地通知：不会在任何地方登记。",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " 应用关闭时只检查价格：服务器通过 Tor 连接，而 Tor 不会在后台启动。",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "来自价格源（{0}）：每次应用获取价格时检查，应用打开时每隔几分钟一次，以及在 iOS 的后台检查中。",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "价格已关闭（设置 → 货币）：在开启某种货币之前不会检查任何价格提醒。",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "任何地址，不只是钱包的地址：应用会向你的 BTC 服务器查询它，就像查询钱包自己的地址一样。",
+ "← back to settings": "← 返回设置"
 }

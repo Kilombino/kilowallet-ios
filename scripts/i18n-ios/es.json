@@ -634,5 +634,11 @@
  "no Kilojoin relay could be reached": "no se pudo llegar a ningún relay de Kilojoin",
  "Tor is off: {0} needs it": "Tor está apagado: {0} lo necesita",
  "at least one relay": "al menos un relay",
- "only wss:// relays (or ws:// to a .onion)": "solo relays wss:// (o ws:// a una .onion)"
+ "only wss:// relays (or ws:// to a .onion)": "solo relays wss:// (o ws:// a una .onion)",
+ "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once (often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere.": "Cuándo se miran lo decide iOS, no la app: con la app cerrada, iOS la deja mirar de vez en cuando, nunca al instante (a menudo cada 15–30 minutos o más; menos en modo de bajo consumo o si la app se abre poco). Con la app abierta se miran cada minuto. Cada una es una notificación en este iPhone: no se registra nada en ningún sitio.",
+ " With the app closed only prices are looked at: the server is reached through Tor, which doesn't come up in the background.": " Con la app cerrada solo se miran los precios: al servidor se llega por Tor, que no arranca en segundo plano.",
+ "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "Del origen de precios ({0}): se mira cada vez que la app pide el precio, cada pocos minutos mientras está abierta, y en las comprobaciones en segundo plano de iOS.",
+ "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Los precios están desactivados (Ajustes → Moneda): no se mira ninguna alerta de precio hasta que haya una moneda activada.",
+ "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Cualquier dirección, no solo las del monedero: la app pregunta por ella a tu servidor BTC, igual que por las del monedero.",
+ "← back to settings": "← volver a los ajustes"
 }

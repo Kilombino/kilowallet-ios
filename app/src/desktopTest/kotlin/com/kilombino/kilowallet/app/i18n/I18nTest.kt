@@ -259,6 +259,15 @@ class I18nTest {
         // JoinBlaket: its name as a section label, the background task's name, the backup key, the screenshot runs' names.
         "🔀 JOINBLAKET", "JoinBlaket payment", "joinblaket_commitments", "jb-send", "jb-plan", "jb-progress", "jb-sent", "jb-failed", "jb-live",
         " pool(s)", "direct", "failed: ", "onion", "wss over Tor", "ln-bridge", "ln-move", "settings-notify", "a0", "02cd566293ad8c8fd55bf5c5be38df5fc0af2b445333b10cbbd8b8a7d4c7ed7fe3",
+        // Settings → Notifications (Android 1.7.9): the kept settings' JSON keys and preference keys, the notifications'
+        // ids, the metric prefixes, the price feed's query, a grade the code matches, what is the same in Spanish
+        // ("0 conf", the chain's name), pieces of a block's time, and the screenshot runs' names and public test values.
+        "addrStatus", "addrTxids", "alerts", "alerts.txsh.", "confs", "difficulty", "everyBlock", "heights", "label", "lastBits",
+        "lastHeight", "priceFired", "prices", "txDone", "txs", "unit", "p", "p12", "kw.addr.", "kw.difficulty.12", "kw.height.12",
+        "kw.price.", "kw.txconf.", "E", "G", "M", "P", "T", "?tip=12", "pristine", "0 conf", "Bitcoin", "−12 345 sats",
+        "12 s", "12 min", "12 345 h 12 345", "12 345 d 12 345 h", "demo-p1", "demo-p2", "ln-pay-bad", "node-reminder", "pp5qqqsyq", "pp5qqqqqsyq",
+        "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b",
+        "lnbc20m1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaqtq2v93xxer9vczq8v93xxeqv72xr42ca60022jqu6fu73n453tmnr0ukc0pl0t23w7eavtensjz0j2wcu7nkxhfdgp9y37welajh5kw34mq7m4xuay0a72cwec8qwgqt5vqht",
     ).map { Regex(Regex.escape(it)) } + listOf(
         Regex("""(12 345 · )?12(/12 345)? conf"""), Regex(""" · 12/12 345 conf"""), Regex("""\d{4}-\d\d-\d\dT[0-9:]+"""),
         Regex("""[?=+]? ?12( 345)?( sats| sat/vB| BTC( \(XBT\))?)?( · 12 345 sat/vB)?"""), // amounts and rates
