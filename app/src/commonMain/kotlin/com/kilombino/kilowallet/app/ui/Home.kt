@@ -390,6 +390,7 @@ fun ReceiveScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
         if (addr == null) { Explain("No wallet."); return@ScreenColumn }
         val (address, path) = addr
         val request = paymentRequest(address, askSats.toLongOrNull())
+        WarnBox(RECEIVE_ONLY_BTC)
         Panel {
             val qr = remember(request) { platform.qrImage(request) }
             if (qr != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

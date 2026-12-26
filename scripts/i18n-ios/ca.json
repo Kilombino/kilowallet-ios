@@ -640,5 +640,10 @@
  "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "De l'origen de preus ({0}): es mira cada vegada que l'app demana el preu, cada pocs minuts mentre està oberta, i en les comprovacions en segon pla d'iOS.",
  "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "Els preus estan desactivats (Ajustos → Moneda): no es mira cap alerta de preu fins que hi hagi una moneda activada.",
  "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "Qualsevol adreça, no només les del moneder: l'app en pregunta al teu servidor BTC, igual que per les del moneder.",
- "← back to settings": "← tornar a la configuració"
+ "← back to settings": "← tornar a la configuració",
+ "Recover coins sent from the other chain ›": "Recuperar monedes enviades des de l'altra cadena ›",
+ "How to connect your own node ›": "Com connectar el teu propi node ›",
+ "Release your coin": "Allibera la teva moneda",
+ "The round's coins are no longer in the wallet: they were already moved.": "Les monedes de la ronda ja no són a la cartera: ja s'han mogut.",
+ "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "Fes servir el port que correspongui: ssl:// amb el port SSL, tcp:// amb el normal (50001 a Umbrel i en una .onion). Si no coincideixen, la connexió surt tancada o trencada."
 }

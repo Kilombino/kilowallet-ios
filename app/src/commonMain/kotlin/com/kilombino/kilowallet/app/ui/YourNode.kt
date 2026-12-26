@@ -159,6 +159,10 @@ fun YourNodePanel(model: WalletModel, state: UiState, platform: AppPlatform) {
             Explain("• Bitcoin Knots by RPC: open the app › Connect › RPC: host, port 8332, user and password (also as a QR).")
             Explain("Tip: Fulcrum is simpler (no password) and quicker to start; RPC needs no extra app.")
         }
+        // Android 1.8.0: the step-by-step guide, with pictures of where to copy from and the usual errors.
+        var fullGuide by remember { mutableStateOf(false) }
+        LinkText("How to connect your own node ›", color = Purple) { fullGuide = true }
+        if (fullGuide) NodeGuideDialog(Purple) { fullGuide = false }
     }
     toTrust?.let { (c, fp) ->
         KwAlertDialog(onDismissRequest = { toTrust = null },

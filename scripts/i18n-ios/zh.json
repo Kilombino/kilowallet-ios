@@ -641,5 +641,10 @@
  "From the price feed ({0}): looked at each time the app fetches the price, every few minutes while it is open, and in iOS's background checks.": "来自价格源（{0}）：每次应用获取价格时检查，应用打开时每隔几分钟一次，以及在 iOS 的后台检查中。",
  "Prices are off (Settings → Currency): no price alert is looked at until a currency is on.": "价格已关闭（设置 → 货币）：在开启某种货币之前不会检查任何价格提醒。",
  "Any address, not only the wallet's: the app asks your BTC server about it, as it does for the wallet's own.": "任何地址，不只是钱包的地址：应用会向你的 BTC 服务器查询它，就像查询钱包自己的地址一样。",
- "← back to settings": "← 返回设置"
+ "← back to settings": "← 返回设置",
+ "Recover coins sent from the other chain ›": "找回从另一条链发送的币 ›",
+ "How to connect your own node ›": "如何连接你自己的节点 ›",
+ "Release your coin": "释放你的币",
+ "The round's coins are no longer in the wallet: they were already moved.": "该轮的币已不在钱包中：它们已被移走。",
+ "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "使用对应的端口：ssl:// 配 SSL 端口，tcp:// 配普通端口（Umbrel 和 .onion 上为 50001）。两者不匹配时，连接会显示为关闭或中断。"
 }

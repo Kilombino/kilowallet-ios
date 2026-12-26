@@ -324,6 +324,17 @@ class PoolsModel(
         .filter { !it.done && it.state.phase in setOf(PoolSession.Phase.JOINING, PoolSession.Phase.OPEN, PoolSession.Phase.VOTING) }
         .flatMap { s -> s.state.seat.coins.map { it.outpoint to s.state.key } }.toMap()
 
+    /**
+     * This wallet's transaction [txid] just spent [outpoints]: a freed round holding one of them shows releasing
+     * until that spend is 6 deep (Android 1.8.0, [PoolSession.noteRelease]).
+     */
+    fun noteSpent(outpoints: Collection<String>, txid: String) {
+        val set = outpoints.toSet()
+        sessions.values.filter { s -> s.state.freedAt > 0 && s.state.phase == PoolSession.Phase.SIGNING &&
+            s.state.seat.coins.any { it.outpoint in set } }
+            .forEach { s -> scope.launch { runCatching { s.noteRelease(txid) }; publish() } }
+    }
+
     /** A normal send spent these coins: give up their seats (the others are told). */
     fun leaveFor(outpoints: Collection<String>) {
         val w = waitingOutpoints()

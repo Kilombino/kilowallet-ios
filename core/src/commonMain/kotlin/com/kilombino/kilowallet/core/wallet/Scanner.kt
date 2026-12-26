@@ -424,6 +424,13 @@ class Scanner(
             try { client.connect(); f(client) } finally { client.close() }
         }
 
+    /** One conversation with two servers at once (Android 1.8.0's recovery from the other chain asks both chains). */
+    suspend fun <T> electrum2(a: NodeEndpoint, pinA: String?, b: NodeEndpoint, pinB: String?, f: (ElectrumClient, ElectrumClient) -> T): T =
+        withContext(worker) {
+            val ca = client(a, pinA); val cb = client(b, pinB)
+            try { ca.connect(); cb.connect(); f(ca, cb) } finally { ca.close(); cb.close() }
+        }
+
     suspend fun broadcast(rawTxHex: String, endpoint: NodeEndpoint, pinnedFingerprint: String?): String =
         withContext(worker) {
             val client = client(endpoint, pinnedFingerprint)

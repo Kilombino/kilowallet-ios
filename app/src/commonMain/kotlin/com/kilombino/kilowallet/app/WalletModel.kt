@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,6 +64,8 @@ sealed interface Screen {
     data class Replace(val txid: String, val cancel: Boolean) : Screen
     /** Speed up an incoming transaction that is stuck by spending our output of it (child pays for parent). */
     data class Cpfp(val txid: String) : Screen
+    /** RELEASE MY COIN (Android 1.8.0): the held Kilojoin round [key]'s coins, all of them, to a new address of this wallet. */
+    data class Release(val key: String) : Screen
     data class ShowWords(val words: List<String>) : Screen
     /** KILOJOIN: open pools, your rounds, and how it works. */
     data object Pools : Screen
@@ -330,6 +333,8 @@ class WalletModel(private val platform: AppPlatform) {
         /** The SHA-256 chain's Electrum server the COLDCARD check asks (Android's default for that chain). */
         const val SHA256_HOST = "electrum.blockstream.info"
         const val SHA256_PORT = 50002
+        /** Consent to ask SHA-256 servers about the Lightning node's addresses (Android 1.8.0's recovery). */
+        const val K_OTHER_CHAIN = "otherchain.lookups"
         const val K_REFRESH = "refresh.seconds"
         const val K_GAP = "scan.gap"
         const val K_TOR_ONLY = "tor.only"
@@ -503,7 +508,7 @@ class WalletModel(private val platform: AppPlatform) {
         _state.update { it.copy(screen = screen, message = null) }
         if (screen == Screen.Send) openSend()
         if (screen == Screen.Pools && platform.demoScreen == null) pools.attach()
-        if (screen is Screen.Replace || screen is Screen.Cpfp) {
+        if (screen is Screen.Replace || screen is Screen.Cpfp || screen is Screen.Release) {
             _state.update { it.copy(send = SendPhase.Editing) }
             val s = _state.value
             if (platform.demoScreen == null) scope.launch {
@@ -519,6 +524,7 @@ class WalletModel(private val platform: AppPlatform) {
             s.kind == null -> Screen.Welcome
             s.screen == Screen.PoolCreate || s.screen is Screen.PoolJoin -> Screen.Pools
             s.screen == Screen.PoolPay -> Screen.Send
+            s.screen is Screen.Release -> Screen.Pools
             s.screen == Screen.TorLog || s.screen == Screen.Alerts -> Screen.Settings
             else -> Screen.Home
         })
@@ -1306,6 +1312,8 @@ class WalletModel(private val platform: AppPlatform) {
                 }.onSuccess { txid ->
                     // A coin seated in a pool still waiting for people was spent: that seat is given up.
                     pools.leaveFor(draft.inputs.map { "${it.txid}:${it.vout}" })
+                    // A coin of a freed Kilojoin round went (released, or paid with): it shows releasing until 6 deep.
+                    pools.noteSpent(draft.inputs.map { "${it.txid}:${it.vout}" }, txid)
                     // Its change address counts as handed out now, before any look finds it (#9).
                     if (draft.change > 0) pendingChange?.let { (k, i) -> bumpUsedTop(k, 1, i + 1) }
                     _state.update { it.copy(send = SendPhase.Sent(txid, replaced = draft.replaces != null, cancelled = draft.cancels)) }
@@ -1320,6 +1328,130 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     fun editSend() = _state.update { it.copy(send = SendPhase.Editing) }
+
+    // ------------------------------------------------------------------ Lightning: coins sent from the other chain (Android 1.8.0)
+
+    private val _lnRecover = MutableStateFlow<LnRecoverPhase>(LnRecoverPhase.Idle)
+    val lnRecover: StateFlow<LnRecoverPhase> = _lnRecover.asStateFlow()
+    fun resetLnRecover() { _lnRecover.value = LnRecoverPhase.Idle }
+
+    /** Whether the user allowed asking SHA-256 servers about the node's addresses (they learn them). */
+    val otherChainConsent: Boolean get() = prefs.get(K_OTHER_CHAIN) == "1"
+    fun allowOtherChainLookups() = prefs.put(K_OTHER_CHAIN, "1")
+
+    /**
+     * Looks on the other chain (SHA-256) for coins at the Lightning node's own addresses (FUND and its change), with
+     * the keys from the wallet's words (unlocked here). Only with consent. Nothing is signed here.
+     */
+    fun lnRecoverScan(gap: Int = 30) {
+        val s = _state.value
+        platform.seeds.load(I18n.tr("The node's keys come from your recovery words")) { secret, error ->
+            if (secret == null) { _lnRecover.value = LnRecoverPhase.Failed(error ?: "Not unlocked."); return@load }
+            _lnRecover.value = LnRecoverPhase.Busy("looking at the node's addresses…")
+            scope.launch {
+                runCatching {
+                    check(otherChainConsent) { "Looking at the other chain needs your consent first." }
+                    val (words, pass) = decodeSecret(secret)
+                    val master = withContext(Dispatchers.Default) {
+                        com.kilombino.kilowallet.core.ln.LnOtherChain.master(com.kilombino.kilowallet.core.crypto.Bip39.toSeed(words, pass))
+                    }
+                    val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
+                    scanner.electrum2(chainEp(s), chainPin(s), sha, prefs.get(pinKey(sha))) { xbt, other ->
+                        com.kilombino.kilowallet.core.ln.LnOtherChain.scan(master, object : com.kilombino.kilowallet.core.ln.LnOtherChain.Chains {
+                            override fun used(scriptHash: String) = other.history(scriptHash).isNotEmpty() || xbt.history(scriptHash).isNotEmpty()
+                            override fun shaUnspent(scriptHash: String) = other.listUnspent(scriptHash)
+                                .map { com.kilombino.kilowallet.core.ln.LnOtherChain.Utxo(it.txid, it.vout, it.value, it.height) }
+                            override fun shaTx(txid: String) = com.kilombino.kilowallet.core.crypto.TxParse.parse(other.transaction(txid))
+                            override fun onBtc(txid: String) = runCatching { xbt.transaction(txid) }.isSuccess
+                        }, gap.coerceIn(10, 500)) { _lnRecover.value = LnRecoverPhase.Busy(it) }
+                    }
+                }.onSuccess { _lnRecover.value = LnRecoverPhase.Review(it) }
+                 .onFailure { _lnRecover.value = LnRecoverPhase.Failed(it.message ?: "Could not look at the other chain.") }
+            }
+        }
+    }
+
+    /** The default destination: this wallet's next receive address, which is the wallet's on the SHA-256 chain too. */
+    fun lnRecoverDefaultAddress(): String? = if (_state.value.kind == WalletKind.HOT) receiveAddress()?.first else null
+
+    /** The fee of the reviewed sweep to [to] at [rate] sat/vB; null when the address does not read. */
+    fun lnRecoverFee(to: String, rate: Double): Long? {
+        val f = (_lnRecover.value as? LnRecoverPhase.Review)?.found ?: return null
+        if (f.coins.isEmpty()) return null
+        return runCatching { com.kilombino.kilowallet.core.ln.LnOtherChain.fee(f.coins, Address.decodeToScriptPubKey(to.trim()), rate) }.getOrNull()
+    }
+
+    /** Signs the sweep for SHA-256 (after unlocking) and broadcasts it there, only there. */
+    fun lnRecoverConfirm(to: String, rate: Double) {
+        val f = (_lnRecover.value as? LnRecoverPhase.Review)?.found ?: return
+        platform.seeds.load(I18n.tr("Move the coins on the other chain (SHA-256)")) { secret, error ->
+            if (secret == null) { say(error ?: "Not unlocked: nothing was sent."); return@load }
+            scope.launch {
+                runCatching {
+                    val toScript = Address.decodeToScriptPubKey(to.trim())
+                    Address.requireSpendableDestination(toScript, "The address")
+                    require(f.coins.none { it.key.script.contentEquals(toScript) }) { "That is one of the node's own addresses: pick another." }
+                    _lnRecover.value = LnRecoverPhase.Busy("signing for the other chain…")
+                    val signed = withContext(Dispatchers.Default) {
+                        val ln = com.kilombino.kilowallet.core.ln.LnOtherChain
+                        ln.build(f.coins, toScript, ln.fee(f.coins, toScript, rate))
+                    }
+                    val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
+                    scanner.broadcast(signed.rawHex, sha, prefs.get(pinKey(sha)))
+                }.onSuccess { _lnRecover.value = LnRecoverPhase.Sent(it) }
+                 .onFailure { e -> _lnRecover.value = LnRecoverPhase.Failed(e.message ?: "The broadcast failed.") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ RELEASE MY COIN (Android 1.8.0)
+
+    /**
+     * A new address of this wallet for a released round's coins, of the round's type (bc1q or bc1p, so the move looks
+     * like the coin's own kind of spend); never one a pool's seat counts on. Null without a hot wallet.
+     */
+    private fun releaseScript(s: UiState, taproot: Boolean): ByteArray? {
+        if (s.kind != WalletKind.HOT) return null
+        val acct = if (taproot && s.taprootXpub != null) Bip32.parseExtendedPubKey(s.taprootXpub).withType(ScriptType.P2TR)
+            else s.zpub?.let { z -> Bip32.parseExtendedPubKey(z).let { p -> s.keyType?.let { p.withType(it) } ?: p } } ?: return null
+        val tr = acct.scriptType == ScriptType.P2TR
+        val rows = s.rows.filter { (it.type == ScriptType.P2TR) == tr && it.chainIndex == 0 }
+        val seats = pools.reservedScripts()
+        var i = rows.filter { it.isUsed }.maxOfOrNull { it.index }?.plus(1) ?: 0
+        while (true) {
+            val script = Address.scriptPubKey(Bip32.derivePath(acct, 0, i).pubkey(), acct.scriptType)
+            if (script.toList() !in seats) return script
+            i++
+        }
+    }
+
+    /**
+     * RELEASE MY COIN: frees the held round [key] by hand (past its hour of grace, [PoolSession.release]) and prepares
+     * a send of all its coins, the fee taken from them, to a new address of this wallet (replaceable, as every send).
+     * That spend makes the round impossible; it shows releasing N/6 until it is 6 deep. Only this wallet's coins.
+     */
+    fun prepareRelease(key: String, rate: Double) {
+        val s = _state.value
+        val zpub = s.zpub ?: return
+        val session = pools.session(key) ?: return
+        _state.update { it.copy(send = SendPhase.Preparing) }
+        scope.launch {
+            runCatching {
+                check(session.freed || session.release()) { I18n.tr("That round can't be released yet.") }
+                pools.publishNow()
+                val wanted = session.state.seat.coins.map { it.outpoint }.toSet()
+                val utxos = scanner.gatherUtxos(s.rows.filter { it.isUsed }, chainEp(s), chainPin(s))
+                    .filter { "${it.txid}:${it.vout}" in wanted }
+                check(utxos.isNotEmpty()) { I18n.tr("The round's coins are no longer in the wallet: they were already moved.") }
+                val to = releaseScript(s, session.state.terms.script == com.kilombino.kilowallet.core.kilojoin.PoolType.P2TR)
+                    ?.let { Address.fromScriptPubKey(it) } ?: error("No wallet.")
+                val draft = withContext(Dispatchers.Default) { SendPlanner.plan(to, 0, rate, utxos, freshChange(s), true) }
+                scanner.verifyCoins(zpub, draft.inputs, chainEp(s), chainPin(s), s.keyType, s.activeTaproot)
+                draft
+            }.onSuccess { d -> _state.update { it.copy(send = SendPhase.Review(d, SendPlanner.feeConcern(d))) } }
+             .onFailure { e -> _state.update { it.copy(send = SendPhase.Failed(e.message ?: "Could not prepare the send.")) } }
+        }
+    }
 
     // ------------------------------------------------------------------ speed up / cancel (RBF)
 
@@ -1925,4 +2057,13 @@ fun btcToSats(s: String): Long? {
     val frac = t.substringAfter('.', "")
     if (frac.length > 8 || whole.length > 8) return null
     return whole.toLong() * 100_000_000L + frac.padEnd(8, '0').toLong()
+}
+
+/** "Recover coins sent from the other chain" in the Lightning tab ([WalletModel.lnRecoverScan], Android 1.8.0). */
+sealed class LnRecoverPhase {
+    data object Idle : LnRecoverPhase()
+    data class Busy(val step: String) : LnRecoverPhase()
+    data class Review(val found: com.kilombino.kilowallet.core.ln.LnOtherChain.Found) : LnRecoverPhase()
+    data class Sent(val txid: String) : LnRecoverPhase()
+    data class Failed(val message: String) : LnRecoverPhase()
 }

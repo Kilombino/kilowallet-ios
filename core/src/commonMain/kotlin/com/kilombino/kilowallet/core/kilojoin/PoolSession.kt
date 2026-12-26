@@ -182,6 +182,14 @@ class PoolSession(private val env: Env, private val s: State, private val socket
          * goes on being watched: its transaction, if it still turns up, is shown as usual.
          */
         var freedAt: Long = 0,
+        /**
+         * v6: the transaction that moved this round's held coin(s) back to the wallet once freed (RELEASE MY COIN, or a
+         * send with coin control); null when none was made from here. It spends a coin of the round, so the round can
+         * never go out: it resolves when that spend is [DEPTH] deep, as any other spend of one of its coins.
+         */
+        var releaseTxid: String? = null,
+        /** v6, held: confirmations of a spend of one of the round's coins other than the round (0 in the mempool), -1 none seen. */
+        var conflictConfs: Int = -1,
     ) {
         val poolId: String get() = terms.id
         /** What this seat is kept under on the phone: the pool's id, or with [seatId] for another seat in it. */
@@ -199,6 +207,15 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         /** See [PoolSession.holdOver]: at [now] (epoch seconds). */
         fun holdOver(now: Long): Boolean = terms.v6 && phase == Phase.SIGNING && signedAllInputs &&
             (now > phaseDeadline || reason.isNotEmpty())
+        /** From when a held round's coins may be released by hand: [RELEASE_GRACE] after the time to sign ended. */
+        val releasableFrom: Long get() = phaseDeadline + RELEASE_GRACE
+        /**
+         * Held ([holdOver]), not freed yet, and past [releasableFrom]: the late signatures had their hour, so the user
+         * may now take the coins back (RELEASE MY COIN, or coin control in SEND). Only ever our own coins.
+         */
+        fun releasable(now: Long): Boolean = holdOver(now) && freedAt == 0L && now >= releasableFrom
+        /** Freed, and a spend of a coin of the round seen or sent from here: the round ends when it is [DEPTH] deep. */
+        val releasing: Boolean get() = phase == Phase.SIGNING && freedAt > 0 && (releaseTxid != null || conflictConfs >= 0)
         /** The round was called off by a message (its creator's, mostly) after we signed, not just left by the clock. */
         val calledOff: Boolean get() = reason.isNotEmpty() && reason != SIGNED_WAITING
 
@@ -228,7 +245,9 @@ class PoolSession(private val env: Env, private val s: State, private val socket
             "vote_seq" to voteSeq, "vote_n" to voteN, "vote_ended_n" to voteEndedN, "vote_acked" to (voteAcked ?: ""),
             "votes_sent" to votesSent, "used_votes" to usedVotes.toList(), "revotes" to revotes, "last_msgs" to lastMsgs.toMap(),
             "state_n" to stateN, "signed_at" to signedAt)), "confs" to confs,
-            *(if (freedAt > 0) arrayOf<Pair<String, Any?>>("freed_at" to freedAt) else emptyArray()))
+            *(if (freedAt > 0) arrayOf<Pair<String, Any?>>("freed_at" to freedAt) else emptyArray()),
+            *(if (releaseTxid != null) arrayOf<Pair<String, Any?>>("release_txid" to releaseTxid) else emptyArray()),
+            *(if (conflictConfs >= 0) arrayOf<Pair<String, Any?>>("conflict_confs" to conflictConfs) else emptyArray()))
 
         companion object {
             private fun JsonObject.s(k: String): String? = optStr(k).ifEmpty { null }
@@ -270,6 +289,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
                     usedVotes = (o.strings("used_votes") ?: emptyList()).toMutableSet(),
                     revotes = o.optInt("revotes"), lastMsgs = o.map("last_msgs"), stateN = o.optInt("state_n"),
                     signedAt = o.optLong("signed_at"), confs = o.optInt("confs"), freedAt = o.optLong("freed_at"),
+                    releaseTxid = o.s("release_txid"), conflictConfs = o.optInt("conflict_confs", -1),
                 )
             }
         }
@@ -1393,10 +1413,27 @@ class PoolSession(private val env: Env, private val s: State, private val socket
      */
     suspend fun release(): Boolean = lock.withLock {
         if (!holdOver) return@withLock false
+        // The missing signatures get [RELEASE_GRACE] after the time to sign: a round about to go out is not given up.
+        if (s.freedAt == 0L && env.now() < s.releasableFrom) return@withLock false
         if (s.freedAt == 0L) {
             s.freedAt = env.now(); save()
             env.log("held coins freed by the user (${s.sigs.size} signatures, reason: ${s.reason.ifEmpty { "sign window over" }})")
         }
+        true
+    }
+
+    /**
+     * v6: a transaction of this wallet, [txid], spent one of this freed round's coins (the release, or a payment made
+     * with it): kept so the round shows "releasing" until that spend is [DEPTH] deep. Nothing else changes: the
+     * round resolves on the chain as before ([resolveSigned]).
+     */
+    suspend fun noteRelease(txid: String): Boolean = lock.withLock {
+        if (s.freedAt == 0L || s.phase != Phase.SIGNING) return@withLock false
+        if (s.releaseTxid != txid) {
+            s.releaseTxid = txid; if (s.conflictConfs < 0) s.conflictConfs = 0; save()
+            env.log("held coins moved by the user's own transaction")
+        }
+        lastResolve = 0
         true
     }
 
@@ -1681,10 +1718,14 @@ class PoolSession(private val env: Env, private val s: State, private val socket
             if (c >= DEPTH) env.event(Event.Confirmed(s.poolId, txid))
             return
         }
-        if (conflictBuried(plan, txid)) {
-            s.phase = Phase.ABORTED
+        val depth = conflictDepthMax(plan, txid)
+        if (depth != null && depth >= DEPTH) {
+            s.phase = Phase.ABORTED; s.conflictConfs = depth
             s.reason = "a coin of the round was spent elsewhere: its transaction can never confirm, and your coins are free"
             save(); env.event(Event.Aborted(s.poolId, s.reason)); finish()
+        } else if (depth != null && depth != s.conflictConfs) {
+            // "Releasing · N/6": how deep the spend that will end the round is.
+            s.conflictConfs = depth; save(); env.event(Event.Changed(s.poolId))
         } else if (s.sigs.size == plan.coins.size &&
             runCatching { env.broadcast(PoolTx.assemble(plan, s.sigs.mapValues { Hashes.hexToBytes(it.value) }).rawHex) }.isSuccess)
             sent(txid)
@@ -1694,12 +1735,18 @@ class PoolSession(private val env: Env, private val s: State, private val socket
      * A coin of the round spent by another transaction at least [DEPTH] blocks deep. Only then can the round
      * never confirm: a spend in the mempool, or in a block or two, may still be replaced, evicted or reorged away.
      */
-    private fun conflictBuried(plan: PoolTx.Plan, txid: String): Boolean {
-        val unspent = runCatching { env.coinsUnspent(plan.coins) }.getOrNull() ?: return false
-        if (unspent.size != plan.coins.size) return false
-        return plan.coins.indices.any { i ->
-            unspent[i] == false && (runCatching { env.conflictDepth(plan.coins[i], txid) }.getOrNull() ?: -1) >= DEPTH
-        }
+    private fun conflictBuried(plan: PoolTx.Plan, txid: String): Boolean = (conflictDepthMax(plan, txid) ?: -1) >= DEPTH
+
+    /**
+     * The deepest spend of a coin of the round by another transaction (0 in the mempool); null when none is seen
+     * or the chain could not tell. Any coin's, ours or another member's: whichever spend it is ends the round.
+     */
+    private fun conflictDepthMax(plan: PoolTx.Plan, txid: String): Int? {
+        val unspent = runCatching { env.coinsUnspent(plan.coins) }.getOrNull() ?: return null
+        if (unspent.size != plan.coins.size) return null
+        return plan.coins.indices.mapNotNull { i ->
+            if (unspent[i] == false) runCatching { env.conflictDepth(plan.coins[i], txid) }.getOrNull() else null
+        }.maxOrNull()
     }
 
     private suspend fun tickV6(now: Long) {
@@ -1845,6 +1892,11 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         var OUTPUT_ACK_WAIT = 20L
         /** Seconds between looks at the chain for a signed round past its time. */
         var RESOLVE_EVERY = 120L
+        /**
+         * v6: how long after the time to sign a held round's coins can be released by hand ([release]): an hour for
+         * the last signatures still on their way (a phone waking up, a relay catching up).
+         */
+        var RELEASE_GRACE = 3600L
         /** Seconds past the outputs' deadline a member waits for the creator to call the round off or vote again. */
         var MEMBER_GRACE = 600L
         /** New votes a creator opens by itself after one timed out with silent seats. */

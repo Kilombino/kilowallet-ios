@@ -159,6 +159,9 @@ class I18nTest {
 
     /** Not shown, or the same in every language: demo and preference keys, units, numbers, names. */
     private val neutral = listOf(
+        // 1.8.0: the node guide's drawn pages (the node's own English labels and sample values) and the fee unit.
+        "Connect", "Host", "Port", "LAN", "UMBREL", "STARTOS", "Interfaces › Electrum", "umbrel.local", "50001",
+        "umbrel.local:50001", "f3t2…k9qd.onion:50001", "ssl://adjective-noun.local:50002", "sat/vB",
         // 1.7.7: the unit's suffix and its sample, the notification's sats pattern, the tabs' compact counts, the
         // signer names, the letters of the words keyboard, the chimes' files and a preference key, and the pools tab's name.
         " BTC", "0.00012345 BTC", "12–12 conf", "(?<![\\\\d.])(\\\\d{1,3}(?:[ \\\\u00A0\\\\u202F]\\\\d{3})*) sats\\\\b", ".0k", "k", "12 345.12 345k",

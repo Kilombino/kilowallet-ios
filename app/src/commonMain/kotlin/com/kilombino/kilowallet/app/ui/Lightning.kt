@@ -219,7 +219,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
 
     val book = remember(s) { ledger(s) }
     when (sheet) {
-        LnSheet.Fund -> FundSheet(ln, platform)
+        LnSheet.Fund -> FundSheet(ln, platform, model)
         LnSheet.Open -> OpenSheet(ln, b?.onchainConfirmed ?: 0)
         LnSheet.Receive -> {
             ReceiveLn(ln, platform, i.syncedChain && s.channels.any { it.active })
@@ -316,7 +316,8 @@ private fun LnQr(platform: AppPlatform, text: String, copy: String = text, size:
 }
 
 @Composable
-private fun FundSheet(ln: LightningModel, platform: AppPlatform) {
+private fun FundSheet(ln: LightningModel, platform: AppPlatform, model: WalletModel) {
+    var recover by remember { mutableStateOf(false) }
     var addr by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var coins by remember { mutableStateOf<List<Lnd.Utxo>>(emptyList()) }
@@ -331,9 +332,13 @@ private fun FundSheet(ln: LightningModel, platform: AppPlatform) {
     Panel(accent = LnGold) {
         SectionLabel("Fund the node", LnGold)
         Explain("Channels are opened from the node's own on-chain coins. Send to this address from the BTC tab (or anywhere), then open a channel once it confirms.")
+        WarnBox(FUND_ONLY_BTC)
         addr?.let { LnQr(platform, "bitcoin:$it", it, 200) }
         err?.let { Text(it, color = Bad, style = MaterialTheme.typography.bodySmall) }
+        // Android 1.8.0: coins sent to these addresses from the other chain, found and moved out on that chain.
+        if (!recover) LinkText("Recover coins sent from the other chain ›", color = LnGold) { recover = true }
     }
+    if (recover) LnRecoverPanel(model, platform, LnGold) { recover = false }
     val incoming = ln.incoming
     if (coins.isNotEmpty() || incoming.isNotEmpty()) Panel(accent = LnGold) {
         SectionLabel("Coins in the node (${coins.size})", LnGold)

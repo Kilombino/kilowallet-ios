@@ -88,6 +88,34 @@ fun ReplaceScreen(model: WalletModel, state: UiState, platform: AppPlatform, txi
     }
 }
 
+/**
+ * RELEASE MY COIN (Android 1.8.0): a held Kilojoin round's coins, all of them, to a new address of this wallet. A fee
+ * rate, then the same review, unlock and broadcast as a normal send; the round shows releasing N/6 afterwards.
+ */
+@Composable
+fun ReleaseScreen(model: WalletModel, state: UiState, platform: AppPlatform, key: String) {
+    if (state.send != SendPhase.Editing) { SendSteps(model, state, platform); return }
+    var rate by remember { mutableStateOf("") }
+    val rateValue = rate.replace(',', '.').toDoubleOrNull() ?: state.suggestedRate ?: 2.0
+    ScreenColumn {
+        BackLink { model.back() }
+        Text("Release your coin", style = MaterialTheme.typography.titleLarge, color = TextMain)
+        Panel(accent = Warn) {
+            Text("Releasing a coin held by a Kilojoin round: this sends it to a new address of your own. " +
+                "The round's transaction can then never go out; it ends here once this one is 6 blocks deep.",
+                style = MaterialTheme.typography.bodyMedium, color = TextMain)
+        }
+        Panel {
+            SectionLabel("Fee rate")
+            Field(rate, { rate = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                "sat/vB (default ${fmtRate(rateValue)})", keyboard = KeyboardType.Decimal)
+            Explain(state.suggestedRate?.let { "The server suggests ${fmtRate(it)} sat/vB for the next blocks." }
+                ?: "No estimate from the server; 1 sat/vB is the usual minimum.")
+        }
+        PrimaryButton("Review", Modifier.fillMaxWidth(), color = Warn) { model.prepareRelease(key, rateValue) }
+    }
+}
+
 /** Everything after the form: preparing, the review, signing, and the outcome. */
 @Composable
 private fun SendSteps(model: WalletModel, state: UiState, platform: AppPlatform) {
@@ -102,7 +130,7 @@ private fun SendSteps(model: WalletModel, state: UiState, platform: AppPlatform)
             BackLink { model.back() }
             Text("Not sent", style = MaterialTheme.typography.titleLarge, color = Bad)
             Panel(accent = Bad) { Text(p.message, style = MaterialTheme.typography.bodyMedium, color = TextMain) }
-            PrimaryButton(if (state.screen is Screen.Replace || state.screen is Screen.Cpfp) "Back" else "Edit the send", Modifier.fillMaxWidth()) { model.editSend() }
+            PrimaryButton(if (state.screen is Screen.Replace || state.screen is Screen.Cpfp || state.screen is Screen.Release) "Back" else "Edit the send", Modifier.fillMaxWidth()) { model.editSend() }
         }
     }
 }

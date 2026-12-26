@@ -145,7 +145,18 @@ object I18n {
         return out
     }
 
+    /**
+     * A proper name that is never translated (JoinMarket's jar names: "Date" is a jar, not a date; Android 1.8.0),
+     * marked with Unicode isolates, which draw as nothing. A piece that is only a kept name comes back as it is.
+     */
+    fun keep(name: String): String = "$KEEP_START$name$KEEP_END"
+    private const val KEEP_START = '\u2068'
+    private const val KEEP_END = '\u2069'
+    private fun kept(s: String): Boolean = s.length > 2 && s[0] == KEEP_START && s.last() == KEEP_END &&
+        s.indexOf(KEEP_START, 1) < 0 && s.indexOf(KEEP_END) == s.length - 1
+
     private fun translate(t: Table, s: String, depth: Int): String {
+        if (kept(s)) return s
         t.exact[s]?.let { return it }
         t.upper[s]?.let { return it }
         if (s.isEmpty()) return s

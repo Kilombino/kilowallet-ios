@@ -163,7 +163,7 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
             }
         }
         Panel(accent = accent) {
-            SectionLabel(if (openJars.isEmpty()) "Movements" else "Movements · " + openJars.sorted().joinToString(", ") { JoinMarket.JARS[it] }, accent)
+            SectionLabel(if (openJars.isEmpty()) "Movements" else "Movements · " + openJars.sorted().joinToString(", ") { com.kilombino.kilowallet.app.i18n.I18n.keep(JoinMarket.JARS[it]) }, accent)
             val moves = look.movements.filter { m -> openJars.isEmpty() || m.jarNets.keys.any { it in openJars } }
             if (moves.isEmpty()) Text("No movements yet.", style = MaterialTheme.typography.bodySmall, color = TextFaint)
             moves.take(30).forEach { m ->
@@ -172,7 +172,7 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                     Column(Modifier.weight(1f)) {
                         Text(hide((if (net >= 0) "+" else "−") + formatSats(kotlin.math.abs(net)) + " sats"), style = MaterialTheme.typography.bodyMedium,
                             color = if (net >= 0) Good else TextMain)
-                        Text(shortTxid(m.txid) + "  ·  " + m.jarNets.keys.sorted().joinToString(", ") { JoinMarket.JARS[it] },
+                        Text(shortTxid(m.txid) + "  ·  " + m.jarNets.keys.sorted().joinToString(", ") { com.kilombino.kilowallet.app.i18n.I18n.keep(JoinMarket.JARS[it]) },
                             style = MaterialTheme.typography.bodySmall, color = TextFaint)
                     }
                     Text(if (m.pending) "in mempool · 0 conf" else "${m.confirmations} conf", style = MaterialTheme.typography.bodySmall,

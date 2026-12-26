@@ -64,6 +64,7 @@ fun App(platform: AppPlatform) {
                     Screen.Settings -> SettingsScreen(model, state, platform)
                     Screen.Alerts -> AlertsScreen(model, state)
                     is Screen.Replace -> ReplaceScreen(model, state, platform, s.txid, s.cancel)
+                    is Screen.Release -> ReleaseScreen(model, state, platform, s.key)
                     is Screen.ShowWords -> ShowWordsScreen(model, s.words)
                     Screen.Pools -> HomeScreen(model, state, platform)
                     Screen.PoolCreate -> PoolCreateScreen(model, state)

@@ -331,7 +331,9 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
             PoolSession.Phase.VOTING -> "Close now with $people people?"
             PoolSession.Phase.CLOSING -> "Closing with $people people · collecting the equal outputs"
             // Android's words (1.7.3), one sentence per case.
-            PoolSession.Phase.SIGNING -> if (st.freedAt > 0) (if (st.seat.coins.size > 1) "Signed · the round stopped · you freed your coins"
+            PoolSession.Phase.SIGNING -> if (st.releasing) (if (st.seat.coins.size > 1) "Signed · releasing your coins · ${st.conflictConfs.coerceAtLeast(0)}/${PoolSession.DEPTH}"
+                    else "Signed · releasing your coin · ${st.conflictConfs.coerceAtLeast(0)}/${PoolSession.DEPTH}")
+                else if (st.freedAt > 0) (if (st.seat.coins.size > 1) "Signed · the round stopped · you freed your coins"
                     else "Signed · the round stopped · you freed your coin")
                 else if (st.holdOver(NostrEvent.nowSeconds())) (if (st.seat.coins.size > 1) "Signed · the round stopped · your coins are held"
                     else "Signed · the round stopped · your coin is held")
@@ -412,7 +414,7 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
             }
             PoolSession.Phase.CLOSING -> Explain("Each wallet hands in its equal outputs now, each from a key of its own after a random wait. " +
                 "Then the transaction is ready to check.")
-            PoolSession.Phase.SIGNING -> SignReview(pools, st, platform)
+            PoolSession.Phase.SIGNING -> SignReview(model, pools, st, platform)
             PoolSession.Phase.BROADCAST, PoolSession.Phase.CONFIRMED -> st.txid?.let { txid ->
                 Text(shortTxid(txid), style = MaterialTheme.typography.bodySmall, color = TextSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -486,10 +488,10 @@ private fun clock(at: Long): String {
 
 /** What the transaction gives us, checked before the user signs; the button only when the check passes. */
 @Composable
-private fun SignReview(pools: PoolsModel, st: PoolSession.State, platform: AppPlatform) {
+private fun SignReview(model: WalletModel, pools: PoolsModel, st: PoolSession.State, platform: AppPlatform) {
     val session = pools.session(st.key)
     val plan = session?.plan()
-    if (session != null && (session.holdOver || session.reserved)) { HeldRound(pools, st, plan?.coins?.size); return }
+    if (session != null && (session.holdOver || session.reserved)) { HeldRound(pools, model, st, plan?.coins?.size); return }
     if (st.postedSig && st.terms.v6) { Explain("Signed, and the relay has your signature: you can close the app. Whoever has every " +
         "signature sends the transaction. (${st.sigs.size}/${plan?.coins?.size ?: "?"} coins)"); return }
     if (st.terms.v6 && session?.signed == true) { Explain("Signed. Sending your signature to the relay…"); return }
@@ -824,12 +826,15 @@ private fun demoCoins(): List<SpendableUtxo> = listOf(
 )
 
 /**
- * Kilojoin v6 (Android 1.7.3): a round we signed that can no longer finish on time. What happened, how many
- * signatures came in, and that the coins are safe but held; FREE MY COIN drops the hold after asking
- * ([PoolSession.release]). Nothing is sent, and the round goes on being watched.
+ * Kilojoin v6: a round we signed that can no longer finish on time. What happened, how many signatures came in, and
+ * that the coins are safe but held. An hour after the time to sign ([PoolSession.State.releasableFrom]) RELEASE MY
+ * COIN takes them back (Android 1.8.0): after asking, a send of all of them to a new address of this wallet with the
+ * fee the user picks (replaceable). That spend makes the round impossible; it ends once the spend is 6 deep,
+ * releasing N/6 meanwhile. The other members' coins are never touched. A round freed earlier without moving
+ * anything (FREE MY COIN, 1.7.3) can be moved the same way.
  */
 @Composable
-private fun HeldRound(pools: PoolsModel, st: PoolSession.State, coinsInRound: Int?) {
+private fun HeldRound(pools: PoolsModel, model: WalletModel, st: PoolSession.State, coinsInRound: Int?) {
     val session = pools.session(st.key) ?: return
     val many = st.seat.coins.size > 1
     val freed = st.freedAt > 0
@@ -837,28 +842,58 @@ private fun HeldRound(pools: PoolsModel, st: PoolSession.State, coinsInRound: In
     Explain(if (st.calledOff) "The round was called off after you signed: ${st.reason}."
         else "The time to sign ended before every signature arrived.")
     coinsInRound?.let { Explain("Signatures arrived for ${st.sigs.size} of $it coins in the round.") }
+    if (st.releasing) {
+        val n = st.conflictConfs.coerceAtLeast(0)
+        Explain(if (many) "Releasing your coins: the transaction that moves them back to your wallet has $n of ${PoolSession.DEPTH} confirmations. " +
+                "At ${PoolSession.DEPTH} the round can never go out, and it ends."
+            else "Releasing your coin: the transaction that moves it back to your wallet has $n of ${PoolSession.DEPTH} confirmations. " +
+                "At ${PoolSession.DEPTH} the round can never go out, and it ends.", color = Good)
+        return
+    }
     Explain(when {
         freed && many -> "You freed your coins: they are in your wallet and you can spend them. If the round's transaction still goes out, it shows here."
         freed -> "You freed your coin: it is in your wallet and you can spend it. If the round's transaction still goes out, it shows here."
         many -> "Your coins are safe in your wallet, but held: the round's transaction can still go out if the missing signatures arrive. " +
-            "They are free once it confirms, or once a coin of the round is spent elsewhere. To use them now, free them."
+            "They are free once it confirms, or once a coin of the round is spent elsewhere."
         else -> "Your coin is safe in your wallet, but held: the round's transaction can still go out if the missing signatures arrive. " +
-            "It is free once it confirms, or once a coin of the round is spent elsewhere. To use it now, free it."
+            "It is free once it confirms, or once a coin of the round is spent elsewhere."
     }, color = if (freed) Good else Warn)
-    if (freed || !session.holdOver) return
+    if (!session.holdOver) return
+    val now = com.kilombino.kilowallet.core.kilojoin.NostrEvent.nowSeconds()
+    if (!freed && now < st.releasableFrom) {
+        Explain(if (many) "You can release them yourself from ${heldTime(st.releasableFrom)}: an hour after the time to sign, in case the last signatures are on their way."
+            else "You can release it yourself from ${heldTime(st.releasableFrom)}: an hour after the time to sign, in case the last signatures are on their way.")
+        return
+    }
     var ask by remember(st.key) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     if (ask) KwAlertDialog(
         onDismissRequest = { ask = false },
-        title = { Text(if (many) "Free your coins?" else "Free your coin?", style = MaterialTheme.typography.titleMedium) },
-        text = { Text(if (pay) "Nothing is sent: the coin just stops being held, and you can spend it. But if the missing signature " +
-                "turns up later and the round's transaction goes out, the payment is made then: don't pay it again another way meanwhile."
-            else "Nothing is sent: the coin just stops being held, and you can spend it. The round's transaction only pays to your own " +
-                "addresses, so if it still goes out later you lose nothing; a payment you make with this coin meanwhile would then fail.",
+        title = { Text(if (many) "Release your coins?" else "Release your coin?", style = MaterialTheme.typography.titleMedium) },
+        text = { Text(if (pay) RELEASE_PAY_EXPLAINED else if (many) RELEASE_MANY_EXPLAINED else RELEASE_EXPLAINED,
             style = MaterialTheme.typography.bodySmall) },
-        confirmButton = { TextButton(onClick = { ask = false; scope.launch { runCatching { session.release() }; pools.publishNow() } }) {
-            Text(if (many) "FREE MY COINS" else "FREE MY COIN", color = Warn) } },
+        confirmButton = { TextButton(onClick = { ask = false; model.go(Screen.Release(st.key)) }) {
+            Text("CONTINUE TO SEND", color = Warn) } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("KEEP IT HELD", color = TextSoft) } },
     )
-    PillAction(if (many) "FREE MY COINS" else "FREE MY COIN", Warn) { ask = true }
+    PillAction(if (freed) (if (many) "MOVE MY COINS TO A NEW ADDRESS" else "MOVE MY COIN TO A NEW ADDRESS")
+        else if (many) "RELEASE MY COINS" else "RELEASE MY COIN", Warn) { ask = true }
 }
+
+/** HH:MM UTC, or the day too when it is not today (as the round cards say times). */
+internal fun heldTime(at: Long): String =
+    if (at / 86400 == com.kilombino.kilowallet.core.kilojoin.NostrEvent.nowSeconds() / 86400) clock(at)
+    else civilDay(at / 86400).let { (y, m, d) -> "$y-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')} " } + clock(at)
+
+/** RELEASE MY COIN, asked before the send opens (whole sentences, as Android translates them). */
+const val RELEASE_EXPLAINED = "Your coin goes to a new address of your own, in a transaction of its own: you pick the fee on the " +
+    "next screen and review it before anything is signed, and it can be sped up later. That spends the coin the round signed, " +
+    "so the round's transaction can never go out. Nobody else's coins are touched; theirs are freed too once yours is 6 blocks deep. " +
+    "If the last signatures still arrive before your transaction confirms, either one may go out, never both: you lose nothing."
+const val RELEASE_MANY_EXPLAINED = "Your coins go to a new address of your own, in a transaction of their own: you pick the fee on the " +
+    "next screen and review it before anything is signed, and it can be sped up later. That spends the coins the round signed, " +
+    "so the round's transaction can never go out. Nobody else's coins are touched; theirs are freed too once yours is 6 blocks deep. " +
+    "If the last signatures still arrive before your transaction confirms, either one may go out, never both: you lose nothing."
+const val RELEASE_PAY_EXPLAINED = "Your coin goes to a new address of your own, in a transaction of its own: you pick the fee on the " +
+    "next screen and review it before anything is signed. That spends the coin the round signed, so the payment through this pool " +
+    "can never go out: pay it again another way if you still want to. Nobody else's coins are touched. If the last signatures still " +
+    "arrive before your transaction confirms, either one may go out, never both."
