@@ -490,11 +490,16 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf(ln.demoPay ?: "") }
-    var req by remember { mutableStateOf<Lnd.PayReq?>(null) }
+    // What the dialog shows, frozen when it was read: the payment is made from it, never from the field.
+    var req by remember { mutableStateOf<com.kilombino.kilowallet.core.ln.PayReview?>(null) }
+    // A READ whose answer comes back after the field changed (or after a newer READ) is dropped.
+    val reads = remember { com.kilombino.kilowallet.core.ln.ReadGate() }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var paidSats by remember { mutableStateOf<Long?>(null) }
-    var viaBridge by remember { mutableStateOf(ln.demoBridge) }
+    // A SHA-256 invoice the bridge offered to pay: the exact code read, what it says, and the bridge's price.
+    var viaBridge by remember { mutableStateOf(ln.demoBridge?.let { (sha, est) -> Triple(ln.demoPay ?: "", sha, est) }) }
+    fun setText(t: String) { text = t; req = null; msg = null; reads.invalidate() }
     // Screenshots: the damaged invoice read as READ INVOICE reads it.
     LaunchedEffect(Unit) { ln.demoPay?.let { d -> com.kilombino.kilowallet.core.ln.PayCode.payRefusal(d)?.let { msg = it to false } } }
     LaunchedEffect(paidSats) { if (paidSats != null) { delay(4_000); paidSats = null } }
@@ -502,7 +507,7 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
     val payResult by ln.payResult.collectAsState()
     LaunchedEffect(payResult) {
         payResult?.let { (why, sats, ok) ->
-            if (ok) { paidSats = sats; msg = null; text = "" } else msg = why to false
+            if (ok) { paidSats = sats; msg = null; text = ""; reads.invalidate() } else msg = why to false
             req = null; ln.clearPayResult()
         }
     }
@@ -513,51 +518,58 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
             Text("⏳ Paying ${formatSats(p.sats)} sats: on its way. If it fails, the sats come back to your channel.",
                 color = TextSoft, style = MaterialTheme.typography.bodySmall)
         }
-        Field(text, { text = it.trim(); req = null; msg = null }, "Invoice (lnbc…) or offer (lno1…)", singleLine = false, minLines = 2)
+        Field(text, { setText(it.trim()) }, "Invoice (lnbc…) or offer (lno1…)", singleLine = false, minLines = 2)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton("PASTE", Modifier.weight(1f), color = LnGold) {
-                clipboard.getText()?.text?.trim()?.let { text = it; req = null; msg = null }
+                clipboard.getText()?.text?.trim()?.let { setText(it) }
             }
             if (platform.canScanQr) SecondaryButton("SCAN", Modifier.weight(1f), color = LnGold) {
-                platform.scanQr { it?.let { t -> text = t.trim(); req = null; msg = null } }
+                platform.scanQr { it?.let { t -> setText(t.trim()) } }
             }
         }
         PrimaryButton(if (busy) "READING…" else "READ INVOICE", Modifier.fillMaxWidth(), color = LnGold, enabled = text.length > 20 && !busy) {
+            // The code is taken once, here: everything below reads this copy, not the field.
+            val inv = text.removePrefix("lightning:").removePrefix("LIGHTNING:")
+            val ticket = reads.next()
             scope.launch {
                 busy = true
-                val inv = text.removePrefix("lightning:").removePrefix("LIGHTNING:")
-                val offer = Regex("(?i)\\blno1[0-9a-z]+").find(inv)?.value
-                // A damaged code says so here (Android 1.7.9, #7): LND's decode lets a broken offer through,
-                // and only the payment then fails (with an invalid incomplete group).
-                com.kilombino.kilowallet.core.ln.PayCode.payRefusal(offer ?: inv)?.let { msg = it to false; busy = false; return@launch }
-                runCatching { withContext(ioDispatcher) { if (offer != null) Lnd.decodeOffer(offer.lowercase()) else Lnd.decode(inv) } }
-                    .onSuccess { r ->
-                        if (offer != null || r.blake2b) { req = r; msg = null; return@onSuccess }
-                        // A SHA-256 invoice: Kilombino's bridge can pay it, with its price first (Android 1.1.3).
-                        val B = com.kilombino.kilowallet.core.ln.Bridge
-                        if (r.sats <= 0L) { msg = B.text("no_amount") to false; return@onSuccess }
-                        msg = "Asking Kilombino's bridge for the price…" to true
-                        runCatching { withContext(ioDispatcher) { B.check(inv) } }
-                            .onSuccess { e -> msg = null; viaBridge = r to e }
-                            .onFailure { e -> msg = (e.message ?: "the bridge did not answer") to false }
-                    }
-                    .onFailure { msg = (it.message ?: "not a valid invoice") to false }
-                busy = false
+                try {
+                    val offer = Regex("(?i)\\blno1[0-9a-z]+").find(inv)?.value
+                    // A damaged code says so here (Android 1.7.9, #7): LND's decode lets a broken offer through,
+                    // and only the payment then fails (with an invalid incomplete group).
+                    com.kilombino.kilowallet.core.ln.PayCode.payRefusal(offer ?: inv)?.let { msg = it to false; return@launch }
+                    val node = (ln.status.value as? LightningModel.Status.Running)?.info?.pubkey ?: ""
+                    val code = offer?.lowercase() ?: inv
+                    runCatching { withContext(ioDispatcher) { if (offer != null) Lnd.decodeOffer(code) else Lnd.decode(code) } }
+                        .onSuccess { r ->
+                            if (!reads.current(ticket)) return@onSuccess
+                            if (offer != null || r.blake2b) { req = com.kilombino.kilowallet.core.ln.PayReview(code, r, node); msg = null; return@onSuccess }
+                            // A SHA-256 invoice: Kilombino's bridge can pay it, with its price first (Android 1.1.3).
+                            val B = com.kilombino.kilowallet.core.ln.Bridge
+                            if (r.sats <= 0L) { msg = B.text("no_amount") to false; return@onSuccess }
+                            msg = "Asking Kilombino's bridge for the price…" to true
+                            runCatching { withContext(ioDispatcher) { B.check(code) } }
+                                .onSuccess { e -> if (reads.current(ticket)) { msg = null; viaBridge = Triple(code, r, e) } }
+                                .onFailure { e -> if (reads.current(ticket)) msg = (e.message ?: "the bridge did not answer") to false }
+                        }
+                        .onFailure { if (reads.current(ticket)) msg = (it.message ?: "not a valid invoice") to false }
+                } finally { busy = false }
             }
         }
         msg?.let { (t, ok) -> Text(t, color = if (ok) Good else Bad, style = MaterialTheme.typography.bodySmall) }
     }
-    viaBridge?.let { (sha, est) ->
-        BridgePay(ln, text.removePrefix("lightning:").removePrefix("LIGHTNING:"), sha, est,
-            onPaid = { s -> viaBridge = null; paidSats = s; text = ""; scope.launch { runCatching { ln.refresh() } } },
+    viaBridge?.let { (code, sha, est) ->
+        BridgePay(ln, code, sha, est,
+            onPaid = { s -> viaBridge = null; paidSats = s; text = ""; reads.invalidate(); scope.launch { runCatching { ln.refresh() } } },
             onFailed = { m -> viaBridge = null; msg = m to false },
             onCancel = { viaBridge = null })
     }
-    req?.let { r ->
-        var askedText by remember(r) { mutableStateOf("") }
+    req?.let { review ->
+        val r = review.req
+        var askedText by remember(review) { mutableStateOf("") }
         val payAmount = if (r.sats > 0) r.sats else askedText.toLongOrNull()?.takeIf { it > 0 } ?: 0L
         val feeLimit = ln.feeLimit(payAmount)
-        val key = r.offer ?: r.hash
+        val key = review.key
         val inFlight = paying.any { it.key == key }
         KwAlertDialog(onDismissRequest = { req = null },
             title = { Text(if (r.sats > 0) "Pay ${formatSats(r.sats)} sats?" else if (r.offer != null) "Pay this offer?" else "Pay this invoice?",
@@ -581,12 +593,14 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
             },
             confirmButton = {
                 TextButton(enabled = !inFlight && payAmount > 0, onClick = {
-                    val invoice = text.removePrefix("lightning:").removePrefix("LIGHTNING:")
+                    // Everything the payment uses, as shown now: the review read with the dialog, the amount and the fee limit.
                     val amount = if (r.sats > 0) null else payAmount
+                    val expect = com.kilombino.kilowallet.core.ln.PayReview.expectedMsat(r, amount)
                     ln.startPayment(key, payAmount) {
+                        review.recheck((ln.status.value as? LightningModel.Status.Running)?.info?.pubkey)
                         val o = r.offer
-                        if (o != null) Lnd.payOffer(o, feeLimit, amountSats = amount)
-                        else Lnd.pay(invoice, feeLimit, amountSats = amount)
+                        if (o != null) Lnd.payOffer(review.code, feeLimit, amountSats = amount, expectMsat = expect)
+                        else Lnd.pay(review.code, feeLimit, amountSats = amount)
                     }
                 }) { Text(if (inFlight) "PAYING…" else "PAY", color = LnGold) }
             },

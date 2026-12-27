@@ -353,6 +353,10 @@ private fun ArkReceiveSheet(platform: AppPlatform, state: UiState) {
     }
 }
 
+/** What an Ark send's cost was worked out for: CONFIRM AND SEND sends exactly this. */
+internal data class ArkSendInputs(val dest: String, val sats: Long?, val fromDeposit: Boolean, val choose: Boolean,
+                                  val coins: List<String>, val rate: Double?)
+
 @Composable
 private fun ArkSendSheet(
     platform: AppPlatform, state: UiState, deposit: Long,
@@ -365,9 +369,12 @@ private fun ArkSendSheet(
     var fromDeposit by remember { mutableStateOf(false) }
     var amount by remember { mutableStateOf("") }
     var rateText by remember { mutableStateOf("") }
-    val rate = rateText.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.1..10_000.0 }
-    var review by remember { mutableStateOf<Ark.Estimate?>(null) }
+    // The cost shown, with exactly what it was worked out for: CONFIRM sends that, not the fields.
+    var review by remember { mutableStateOf<Pair<ArkSendInputs, Ark.Estimate>?>(null) }
     var reviewing by remember { mutableStateOf(false) }
+    // Read from the state itself (not this composition's values), so a late answer compares with what is on screen now.
+    fun inputsNow() = ArkSendInputs(dest, amount.toLongOrNull(), fromDeposit, choose, if (choose) picked.toList() else emptyList(),
+        if (fromDeposit) rateText.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.1..10_000.0 } else null)
     var reviewError by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -404,35 +411,44 @@ private fun ArkSendSheet(
         }
         AmountFields(amount, { amount = it; review = null }, state)
         Explain("sats (empty: the invoice's amount, or everything to a BTC address)")
-        val r = review
-        if (r == null) {
+        val rv = review
+        val r = rv?.second
+        if (rv == null || r == null) {
             // Step 1: always show the real cost before anything is signed.
             PrimaryButton(if (reviewing) "CALCULATING…" else "REVIEW COST", Modifier.fillMaxWidth(), enabled = dest.isNotBlank() && !reviewing, color = ArkRed) {
                 reviewing = true; reviewError = null
+                // What is estimated, taken once: the estimate is for these, and kept only if they are still on screen.
+                val inp = inputsNow()
                 scope.launch {
                     val e = withContext(ioDispatcher) {
                         runCatching {
-                            val sats = amount.toLongOrNull()
+                            val sats = inp.sats
+                            val dest = inp.dest
+                            val choose = inp.choose
+                            val fromDeposit = inp.fromDeposit
+                            val rate = inp.rate
                             when {
-                                choose && picked.isEmpty() -> Ark.Estimate(0, 0, 0, false, "", "Tick the coins to spend.")
+                                choose && inp.coins.isEmpty() -> Ark.Estimate(0, 0, 0, false, "", "Tick the coins to spend.")
                                 fromDeposit && rate == null -> Ark.Estimate(0, 0, 0, false, "", "Choose a network fee (sat/vB, at least 0.1).")
-                                choose && fromDeposit -> Ark.estimateDepositCoins(dest, sats, picked.toList(), rate)
+                                choose && fromDeposit -> Ark.estimateDepositCoins(dest, sats, inp.coins, rate)
                                 choose && dest.startsWith("ark1", true) ->
                                     if (sats == null) Ark.Estimate(0, 0, 0, false, "", "Enter the amount to pay.")
-                                    else Ark.estimateArkCoins(dest, sats, picked.toList())
+                                    else Ark.estimateArkCoins(dest, sats, inp.coins)
                                 choose && dest.startsWith("ln", true) ->
                                     Ark.Estimate(0, 0, 0, false, "", "Choosing coins works for Ark payments and " +
                                         "withdrawals to a BTC address. Lightning payments pick their coins themselves.")
                                 choose && sats != null -> Ark.Estimate(0, 0, 0, false, "", "Chosen Ark coins leave whole: leave the amount empty.")
-                                choose -> Ark.estimateWithdrawCoins(dest, picked.toList())
+                                choose -> Ark.estimateWithdrawCoins(dest, inp.coins)
                                 fromDeposit -> Ark.estimateDepositSend(dest, sats, rate)
                                 else -> Ark.estimateSend(dest, sats)
                             }
                         }.getOrNull()
                     }
                     reviewing = false
+                    // The fields changed while it was worked out: this cost is not theirs.
+                    if (inp != inputsNow()) return@launch
                     if (e == null) reviewError = "Could not estimate the cost. Check the destination and the amount."
-                    review = e
+                    review = e?.let { inp to it }
                 }
             }
             reviewError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Bad) }
@@ -454,7 +470,8 @@ private fun ArkSendSheet(
                 }
             }
             if (r.problem == null) PrimaryButton("CONFIRM AND SEND", Modifier.fillMaxWidth(), enabled = concern == null || feeOk, color = ArkRed) {
-                onSend(dest, amount.toLongOrNull(), r.total, fromDeposit, if (choose) picked.toList() else emptyList(), if (fromDeposit) rate else null)
+                val i = rv.first
+                onSend(i.dest, i.sats, r.total, i.fromDeposit, i.coins, i.rate)
             }
             LinkText("change") { review = null }
         }
