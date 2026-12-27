@@ -273,6 +273,27 @@ private fun Review(model: WalletModel, p: SendPhase.Review, platform: AppPlatfor
     }
 }
 
+internal fun psbtScanHint(coldcard: Boolean): String = if (coldcard) {
+    "1. Wait for Kilowallet to check that none of these coins are on the SHA-256 chain. " +
+        "Then scan the BBQr code with your COLDCARD. Its signature may also be valid on the SHA-256 chain."
+} else {
+    "1. Scan this animated QR with your signer (SeedSigner, Sparrow, Keystone…). It shows the very " +
+        "payment you reviewed and asks for the BLAKE2b unified signature (0x21), which can't be replayed on the " +
+        "SHA-256 chain."
+}
+
+/**
+ * Step 2. Only the COLDCARD's PSBT accepts a signature made the old way (its coins checked absent
+ * from the SHA-256 chain first); for the unified PSBT such a signature is refused, and says so.
+ */
+internal fun psbtReturnHint(coldcard: Boolean): String = if (coldcard) {
+    "2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins " +
+        "before anything is sent."
+} else {
+    "2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins " +
+        "before anything is sent; one made the old way (valid on the SHA-256 chain too) is refused."
+}
+
 /**
  * Watch-only: the PSBT for a signer as an animated QR (ur:crypto-psbt, what SeedSigner reads) or
  * as text, then the signed one back by camera or paste (Android 1.1 `PsbtQr`).
@@ -298,16 +319,12 @@ private fun PsbtStep(model: WalletModel, p: SendPhase.Psbt, platform: AppPlatfor
     ScreenColumn {
         BackLink("← edit") { model.editSend() }
         Text("Sign elsewhere", style = MaterialTheme.typography.titleLarge, color = TextMain)
-        Explain("1. Scan this animated QR with your signer (SeedSigner, Sparrow, Keystone…). It shows the very " +
-            "payment you reviewed and asks for the BLAKE2b unified signature (0x21), which can't be replayed on the " +
-            "SHA-256 chain.", color = TextSoft)
+        Explain(psbtScanHint(coldcard), color = TextSoft)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillAction("SEEDSIGNER · UR", if (!coldcard) Orange else TextSoft) { coldcard = false }
             PillAction("COLDCARD · BBQr", if (coldcard) Orange else TextSoft) { coldcard = true }
         }
         if (coldcard) {
-            Explain("A COLDCARD signs the old way (valid on the SHA-256 chain too), so Kilowallet first checks none of these " +
-                "coins exists there: then the signature can't be replayed.", color = TextSoft)
             note?.let { Explain(it, color = Warn) }
             if (legacy == null && note == null) Explain("checking the coins on the SHA-256 chain…")
         }
@@ -322,8 +339,7 @@ private fun PsbtStep(model: WalletModel, p: SendPhase.Psbt, platform: AppPlatfor
         if (!coldcard || legacy != null) LinkText("copy the PSBT (base64)", color = Orange) {
             clipboard.setText(AnnotatedString(com.kilombino.kilowallet.core.crypto.Psbt.base64(if (coldcard) legacy!! else p.exported)))
         }
-        Explain("2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins " +
-            "before anything is sent; one made the old way (valid on the SHA-256 chain too) is refused.", color = TextSoft)
+        Explain(psbtReturnHint(coldcard), color = TextSoft)
         if (platform.canScanQr) PrimaryButton("Scan the signed PSBT", Modifier.fillMaxWidth(), color = Orange) { model.scanSignedPsbt() }
         SecondaryButton("Paste the signed PSBT", Modifier.fillMaxWidth(), color = Orange) {
             clipboard.getText()?.text?.let { model.finishPsbtText(it) }

@@ -424,6 +424,8 @@
  "👁 watch-only wallet": "👁 carteira só de leitura",
  "🔥 hot wallet": "🔥 carteira quente",
  "1. Scan this animated QR with your signer (SeedSigner, Sparrow, Keystone…). It shows the very payment you reviewed and asks for the BLAKE2b unified signature (0x21), which can't be replayed on the SHA-256 chain.": "1. Lê este QR animado com o teu assinador (SeedSigner, Sparrow, Keystone…). Mostra exatamente o pagamento que reviste e pede a assinatura unificada BLAKE2b (0x21), que não pode ser repetida na cadeia SHA-256.",
+ "1. Wait for Kilowallet to check that none of these coins are on the SHA-256 chain. Then scan the BBQr code with your COLDCARD. Its signature may also be valid on the SHA-256 chain.": "1. Espere o Kilowallet verificar que nenhuma destas moedas está na cadeia SHA-256. Depois escaneie o código BBQr com sua COLDCARD. A assinatura dela também pode ser válida na cadeia SHA-256.",
+ "2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins before anything is sent.": "2. Traga de volta o PSBT assinado. Cada assinatura é verificada aqui com sua própria cópia das moedas antes de enviar qualquer coisa.",
  "2. Bring the signed PSBT back. Every signature is checked here against your own copy of the coins before anything is sent; one made the old way (valid on the SHA-256 chain too) is refused.": "2. Traz de volta o PSBT assinado. Cada assinatura é verificada aqui com a tua própria cópia das moedas antes de enviar o que quer que seja; uma feita à antiga (válida também na cadeia SHA-256) é recusada.",
  "Animated QR of the PSBT": "QR animado do PSBT",
  "PASTE THE SIGNED PSBT": "COLAR O PSBT ASSINADO",
