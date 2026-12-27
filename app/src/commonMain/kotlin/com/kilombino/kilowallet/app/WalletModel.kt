@@ -573,7 +573,10 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     /** ⏻: the wallet is locked on screen until it is unlocked again (iOS apps do not quit themselves). */
-    fun lock() = _state.update { it.copy(locked = true, hidden = it.streetMode || it.hidden) }
+    fun lock() {
+        resetLnRecover()
+        _state.update { it.copy(locked = true, hidden = it.streetMode || it.hidden) }
+    }
 
     fun unlock() {
         if (_state.value.kind != WalletKind.HOT || platform.demoScreen != null) { _state.update { it.copy(locked = false) }; return }
@@ -645,6 +648,7 @@ class WalletModel(private val platform: AppPlatform) {
         scope.launch {
             // The BIP-84 account, and the BIP-86 (Taproot) one so Taproot can be turned on without the words.
             val (zpub, tpub) = withContext(Dispatchers.Default) { Signer.accountZpub(words, passphrase) to Signer.accountTpub(words, passphrase) }
+            resetLnRecover()
             val err = suspendCancellableCoroutine { c -> platform.seeds.save(encodeSecret(words, passphrase)) { c.resume(it) } }
             if (err != null) { say("Could not store the words: $err"); return@launch }
             prefs.put(K_TPUB, tpub)
@@ -672,6 +676,7 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     private fun openWallet(kind: WalletKind, zpub: String) {
+        resetLnRecover()
         prefs.put(if (kind == WalletKind.HOT) K_HOT else K_WATCH, zpub)
         prefs.put(K_ACTIVE, kind.name)
         _state.update {
@@ -690,6 +695,7 @@ class WalletModel(private val platform: AppPlatform) {
         val s = _state.value
         val key = (if (kind == WalletKind.HOT) s.hotZpub else s.watchKey) ?: return
         if (s.kind == kind) return
+        resetLnRecover()
         scanJob?.cancel()
         prefs.put(K_ACTIVE, kind.name)
         _state.update { it.copy(kind = kind, zpub = key, rows = emptyList(), txs = emptyList(), scan = ScanPhase.Idle,
@@ -701,6 +707,7 @@ class WalletModel(private val platform: AppPlatform) {
 
     /** Remove the wallet on screen (its words too, for the hot one); the other one, if any, stays and is shown. */
     fun deleteWallet() {
+        resetLnRecover()
         val s = _state.value
         scanJob?.cancel()
         pools.detach()
@@ -1331,6 +1338,19 @@ class WalletModel(private val platform: AppPlatform) {
 
     // ------------------------------------------------------------------ Lightning: coins sent from the other chain (Android 1.8.0)
 
+    // The screen and unlock callback must own the exact operation, even after an A → B → A switch.
+    private fun recoveryOwner(): String? {
+        val s = _state.value
+        return s.hotZpub?.takeIf { !s.locked && s.kind == WalletKind.HOT && s.zpub == it && otherChainConsent }
+    }
+
+    private fun currentRecovery(phase: LnRecoverPhase.Busy, owner: String): Boolean {
+        if (_lnRecover.value !== phase) return false
+        if (recoveryOwner() == owner) return true
+        _lnRecover.compareAndSet(phase, LnRecoverPhase.Idle)
+        return false
+    }
+
     private val _lnRecover = MutableStateFlow<LnRecoverPhase>(LnRecoverPhase.Idle)
     val lnRecover: StateFlow<LnRecoverPhase> = _lnRecover.asStateFlow()
     fun resetLnRecover() { _lnRecover.value = LnRecoverPhase.Idle }
@@ -1344,13 +1364,24 @@ class WalletModel(private val platform: AppPlatform) {
      * the keys from the wallet's words (unlocked here). Only with consent. Nothing is signed here.
      */
     fun lnRecoverScan(gap: Int = 30) {
-        if (_lnRecover.value is LnRecoverPhase.Busy) return
+        val previous = _lnRecover.value
+        if (previous is LnRecoverPhase.Busy) return
         val s = _state.value
-        platform.seeds.load(I18n.tr("The node's keys come from your recovery words")) { secret, error ->
-            if (secret == null) { _lnRecover.value = LnRecoverPhase.Failed(error ?: "Not unlocked."); return@load }
-            _lnRecover.value = LnRecoverPhase.Busy("looking at the node's addresses…")
+        val owner = recoveryOwner() ?: return
+        val prompt = "The node's keys come from your recovery words"
+        val pending = LnRecoverPhase.Busy(prompt)
+        if (!_lnRecover.compareAndSet(previous, pending)) return
+        platform.seeds.load(I18n.tr(prompt)) { secret, error ->
+            if (!currentRecovery(pending, owner)) return@load
+            if (secret == null) {
+                _lnRecover.compareAndSet(pending, LnRecoverPhase.Failed(error ?: "Not unlocked."))
+                return@load
+            }
+            var scanning = LnRecoverPhase.Busy("looking at the node's addresses…")
+            if (!_lnRecover.compareAndSet(pending, scanning)) return@load
             scope.launch {
                 runCatching {
+                    if (!currentRecovery(scanning, owner)) return@launch
                     check(otherChainConsent) { "Looking at the other chain needs your consent first." }
                     val (words, pass) = decodeSecret(secret)
                     val master = withContext(Dispatchers.Default) {
@@ -1358,6 +1389,7 @@ class WalletModel(private val platform: AppPlatform) {
                         try { com.kilombino.kilowallet.core.ln.LnOtherChain.master(seed) } finally { seed.fill(0) }
                     }
                     val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
+                    if (!currentRecovery(scanning, owner)) return@launch
                     scanner.electrum2(chainEp(s), chainPin(s), sha, prefs.get(pinKey(sha))) { xbt, other ->
                         com.kilombino.kilowallet.core.ln.LnOtherChain.scan(master, object : com.kilombino.kilowallet.core.ln.LnOtherChain.Chains {
                             override fun usedOnSha(scriptHash: String) = other.history(scriptHash).isNotEmpty()
@@ -1370,10 +1402,17 @@ class WalletModel(private val platform: AppPlatform) {
                                 coin.outpoint in com.kilombino.kilowallet.core.chain.OtherChain.unspentOn(
                                     com.kilombino.kilowallet.core.chain.OtherChain.Lookup.of(xbt),
                                     listOf(com.kilombino.kilowallet.core.chain.OtherChain.Coin(coin.txid, coin.vout, coin.value, coin.key.script)))
-                        }, gap.coerceIn(10, 500)) { _lnRecover.value = LnRecoverPhase.Busy(it) }
+                        }, gap.coerceIn(10, 500)) { step ->
+                            val next = LnRecoverPhase.Busy(step)
+                            check(_lnRecover.compareAndSet(scanning, next))
+                            scanning = next
+                        }
                     }
-                }.onSuccess { _lnRecover.value = LnRecoverPhase.Review(it) }
-                 .onFailure { _lnRecover.value = LnRecoverPhase.Failed(it.message ?: "Could not look at the other chain.") }
+                }.onSuccess {
+                    if (currentRecovery(scanning, owner)) _lnRecover.compareAndSet(scanning, LnRecoverPhase.Review(it))
+                }.onFailure {
+                    _lnRecover.compareAndSet(scanning, LnRecoverPhase.Failed(it.message ?: "Could not look at the other chain."))
+                }
             }
         }
     }
@@ -1389,31 +1428,42 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     /** Signs the sweep for SHA-256 (after unlocking) and broadcasts it there, only there. */
-    fun lnRecoverConfirm(to: String, rate: Double) {
-        val f = (_lnRecover.value as? LnRecoverPhase.Review)?.found ?: return
-        platform.seeds.load(I18n.tr("Move the coins on the other chain (SHA-256)")) { secret, error ->
-            if (secret == null) { say(error ?: "Not unlocked: nothing was sent."); return@load }
-            // At once: a second tap finds Busy and does nothing (two sweeps of the same coins would conflict).
-            if (_lnRecover.value !is LnRecoverPhase.Review) return@load
-            _lnRecover.value = LnRecoverPhase.Busy("signing for the other chain…")
+    fun lnRecoverConfirm(review: LnRecoverPhase.Review, to: String, rate: Double) {
+        val owner = recoveryOwner() ?: return
+        val f = review.found
+        val prompt = "Move the coins on the other chain (SHA-256)"
+        val pending = _lnRecover.claimReview(review, prompt) ?: return
+        platform.seeds.load(I18n.tr(prompt)) { secret, error ->
+            if (!currentRecovery(pending, owner)) return@load
+            if (secret == null) {
+                if (_lnRecover.compareAndSet(pending, LnRecoverPhase.Review(f))) say(error ?: "Not unlocked: nothing was sent.")
+                return@load
+            }
+            val signing = LnRecoverPhase.Busy("signing for the other chain…")
+            if (!_lnRecover.compareAndSet(pending, signing)) return@load
             com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-recover") {
                 runCatching {
+                    if (!currentRecovery(signing, owner)) return@launch
                     val toScript = Address.decodeToScriptPubKey(to.trim())
                     Address.requireSpendableDestination(toScript, "The address")
                     require(f.coins.none { it.key.script.contentEquals(toScript) }) { "That is one of the node's own addresses: pick another." }
                     val signed = withContext(Dispatchers.Default) {
+                        check(currentRecovery(signing, owner))
                         val ln = com.kilombino.kilowallet.core.ln.LnOtherChain
                         // The node's keys derived again now, from the words just unlocked; the review held none.
                         val (words, pass) = decodeSecret(secret)
                         val seed = com.kilombino.kilowallet.core.crypto.Bip39.toSeed(words, pass)
                         val master = try { ln.master(seed) } finally { seed.fill(0) }
-                        ln.build(master, f.coins, toScript, ln.fee(f.coins, toScript, rate))
+                        val fee = ln.fee(f.coins, toScript, rate)
+                        check(currentRecovery(signing, owner))
+                        ln.build(master, f.coins, toScript, fee)
                     }
                     val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
+                    if (!currentRecovery(signing, owner)) return@launch
                     scanner.broadcast(signed.rawHex, sha, prefs.get(pinKey(sha)))
-                }.onSuccess { _lnRecover.value = LnRecoverPhase.Sent(it) }
-                 .onFailure { e -> _lnRecover.value = LnRecoverPhase.Failed(e.message ?: "The broadcast failed.") }
-            }
+                }.onSuccess { _lnRecover.compareAndSet(signing, LnRecoverPhase.Sent(it)) }
+                 .onFailure { _lnRecover.compareAndSet(signing, LnRecoverPhase.Failed(it.message ?: "The broadcast failed.")) }
+            } ?: _lnRecover.compareAndSet(signing, LnRecoverPhase.Review(f))
         }
     }
 
@@ -2075,8 +2125,13 @@ fun btcToSats(s: String): Long? {
 /** "Recover coins sent from the other chain" in the Lightning tab ([WalletModel.lnRecoverScan], Android 1.8.0). */
 sealed class LnRecoverPhase {
     data object Idle : LnRecoverPhase()
-    data class Busy(val step: String) : LnRecoverPhase()
-    data class Review(val found: com.kilombino.kilowallet.core.ln.LnOtherChain.Found) : LnRecoverPhase()
+    class Busy(val step: String) : LnRecoverPhase()
+    class Review(val found: com.kilombino.kilowallet.core.ln.LnOtherChain.Found) : LnRecoverPhase()
     data class Sent(val txid: String) : LnRecoverPhase()
     data class Failed(val message: String) : LnRecoverPhase()
 }
+
+// StateFlow compares by equality. Review and Busy deliberately have reference identity.
+internal fun MutableStateFlow<LnRecoverPhase>.claimReview(
+    review: LnRecoverPhase.Review, prompt: String,
+): LnRecoverPhase.Busy? = LnRecoverPhase.Busy(prompt).takeIf { compareAndSet(review, it) }

@@ -33,7 +33,6 @@ import com.kilombino.kilowallet.app.LnRecoverPhase
 import com.kilombino.kilowallet.app.WalletModel
 import com.kilombino.kilowallet.app.i18n.Text
 import com.kilombino.kilowallet.core.crypto.Address
-import com.kilombino.kilowallet.core.ln.LnOtherChain
 import com.kilombino.kilowallet.core.wallet.formatSats
 
 /** The FUND sheet's warning: this address takes Bitcoin BLAKE2b (BTC) only (Android 1.8.0). */
@@ -62,6 +61,7 @@ fun WarnBox(text: String) {
  */
 @Composable
 fun LnRecoverPanel(model: WalletModel, platform: AppPlatform, accent: Color, onClose: () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(model) { onDispose { model.resetLnRecover() } }
     val phase by model.lnRecover.collectAsState()
     var consent by remember { mutableStateOf(model.otherChainConsent) }
     val small = MaterialTheme.typography.bodySmall
@@ -91,13 +91,14 @@ fun LnRecoverPanel(model: WalletModel, platform: AppPlatform, accent: Color, onC
                 Text(p.txid, color = TextSoft, style = small)
                 PrimaryButton("DONE", Modifier.fillMaxWidth(), color = accent) { model.resetLnRecover(); onClose() }
             }
-            is LnRecoverPhase.Review -> Found(model, platform, p.found, accent)
+            is LnRecoverPhase.Review -> androidx.compose.runtime.key(p) { Found(model, platform, p, accent) }
         }
     }
 }
 
 @Composable
-private fun Found(model: WalletModel, platform: AppPlatform, f: LnOtherChain.Found, accent: Color) {
+private fun Found(model: WalletModel, platform: AppPlatform, approved: LnRecoverPhase.Review, accent: Color) {
+    val f = approved.found
     val small = MaterialTheme.typography.bodySmall
     // BTC use only widens the search (the gap); what matters here is the other chain's column.
     Text(if (f.usedOnSha == 0) "Checked ${f.scanned} addresses of the node: ${f.usedOnBtc} used on BTC; on the other chain: none."
@@ -141,7 +142,7 @@ private fun Found(model: WalletModel, platform: AppPlatform, f: LnOtherChain.Fou
         Explain("Signed for the other chain only. The node's Bitcoin BLAKE2b (BTC) coins are not touched.")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("BACK", Modifier.weight(1f), color = TextSoft) { review = false }
-            PrimaryButton("SIGN AND SEND", Modifier.weight(1f), color = Warn) { model.lnRecoverConfirm(to, r) }
+            PrimaryButton("SIGN AND SEND", Modifier.weight(1f), color = Warn) { model.lnRecoverConfirm(approved, to, r) }
         }
         return
     }
