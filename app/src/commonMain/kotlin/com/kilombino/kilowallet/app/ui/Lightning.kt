@@ -819,7 +819,9 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
  */
 @Composable
 internal fun LiquidityBar(c: Lnd.Channel) {
-    val send = c.sendable.coerceAtLeast(0); val recv = c.receivable.coerceAtLeast(0)
+    // Offline, the bar still shows how the channel stands (greyed): what it could send and receive once back.
+    val live = if (c.active) c else c.copy(active = true)
+    val send = live.sendable.coerceAtLeast(0); val recv = live.receivable.coerceAtLeast(0)
     val mine = (c.local - send).coerceAtLeast(0)
     val theirs = (c.remote - recv).coerceAtLeast(0)
     val parts = listOf(send to LnGold, mine to TextFaint.copy(alpha = 0.45f), theirs to TextFaint.copy(alpha = 0.3f), recv to Good)
