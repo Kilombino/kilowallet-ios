@@ -382,6 +382,18 @@ class NodeRpcBackend(private val node: RpcNode, private val transports: Transpor
 
     fun listUnspent(sh: String): List<ElectrumClient.Utxo> = utxos[sh].orEmpty()
 
+    /**
+     * Whether someone's coin [txid]:[vout] is unspent with [value] and [script] (gettxout with the mempool, no
+     * txindex needed): the node's watch-only wallet only knows our own addresses.
+     */
+    fun isUnspent(txid: String, vout: Int, value: Long, script: ByteArray): Boolean {
+        val o = call("gettxout", txid, vout, true)
+        if (o !is JsonObject) return false
+        val sats = kotlin.math.round(dbl(o["value"]) * 100_000_000).toLong()
+        val spk = o["scriptPubKey"]?.jsonObject?.get("hex")?.jsonPrimitive?.contentOrNull ?: ""
+        return sats == value && spk.equals(script.toHex(), ignoreCase = true)
+    }
+
     fun estimateFeePerKb(blocks: Int): Double = runCatching {
         call("estimatesmartfee", blocks).jsonObject["feerate"]?.jsonPrimitive?.doubleOrNull ?: -1.0
     }.getOrDefault(-1.0)

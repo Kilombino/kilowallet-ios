@@ -268,6 +268,15 @@ class ElectrumClient(
     fun listUnspent(scriptHash: String): List<Utxo> = if (node != null) node.listUnspent(scriptHash) else
         utxos(call("blockchain.scripthash.listunspent", params(scriptHash)) as? JsonArray)
 
+    /**
+     * Whether a coin is unspent with exactly [value] at [script]: over Electrum by its scripthash, on a node by gettxout
+     * (its wallet only knows our own addresses). Throws when it can't be asked.
+     */
+    fun isUnspent(scriptHash: String, txid: String, vout: Int, value: Long, script: ByteArray): Boolean {
+        node?.let { return it.isUnspent(txid, vout, value, script) }
+        return listUnspent(scriptHash).any { it.txid == txid && it.vout == vout && it.value == value }
+    }
+
     private fun utxos(r: JsonArray?): List<Utxo> = r?.map {
         val o = it.jsonObject
         Utxo(o["tx_hash"]!!.jsonPrimitive.content, o["tx_pos"]!!.jsonPrimitive.int,

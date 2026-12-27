@@ -8,6 +8,7 @@ import com.kilombino.kilowallet.core.crypto.TxParse
 import com.kilombino.kilowallet.core.ln.LnOtherChain
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -48,7 +49,7 @@ class LnOtherChainTest {
                 else -> emptyList()
             }
             override fun shaTx(txid: String) = txs.getValue(txid)
-            override fun onBtc(txid: String) = txid == "cc".repeat(32)
+            override fun unspentOnBtc(coin: LnOtherChain.Coin) = coin.txid == "cc".repeat(32)
         }, gap = 10)
         assertEquals(80_000, found.total)
         assertEquals(1, found.alsoOnBtc.size)
@@ -60,5 +61,20 @@ class LnOtherChainTest {
         val tx = TxParse.parse(LnOtherChain.build(found.coins, to, fee).rawHex)
         assertEquals(80_000 - fee, tx.outputs.single().value)
         assertTrue(tx.inputs.all { it.sequence == 0xfffffffdL })
+    }
+
+    /** 1.8.1: when BTC can't be asked whether a coin is there too, the scan stops (it used to count it as other-chain only). */
+    @Test fun aBtcCheckThatFailsStopsTheScan() {
+        val m = LnOtherChain.master(seed)
+        val k = LnOtherChain.key(m, "m/86'/0'/0'/0", ScriptType.P2TR, 0)
+        assertFailsWith<IllegalStateException> {
+            LnOtherChain.scan(m, object : LnOtherChain.Chains {
+                override fun usedOnSha(scriptHash: String) = scriptHash == k.scriptHash
+                override fun usedOnBtc(scriptHash: String) = false
+                override fun shaUnspent(scriptHash: String) = if (scriptHash == k.scriptHash) listOf(LnOtherChain.Utxo("aa".repeat(32), 0, 1_000, 5)) else emptyList()
+                override fun shaTx(txid: String) = fakeTx(1_000, k.script)
+                override fun unspentOnBtc(coin: LnOtherChain.Coin): Boolean = throw IllegalStateException("BTC server down")
+            }, gap = 5)
+        }
     }
 }

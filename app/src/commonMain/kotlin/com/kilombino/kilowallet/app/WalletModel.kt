@@ -1344,6 +1344,7 @@ class WalletModel(private val platform: AppPlatform) {
      * the keys from the wallet's words (unlocked here). Only with consent. Nothing is signed here.
      */
     fun lnRecoverScan(gap: Int = 30) {
+        if (_lnRecover.value is LnRecoverPhase.Busy) return
         val s = _state.value
         platform.seeds.load(I18n.tr("The node's keys come from your recovery words")) { secret, error ->
             if (secret == null) { _lnRecover.value = LnRecoverPhase.Failed(error ?: "Not unlocked."); return@load }
@@ -1353,7 +1354,8 @@ class WalletModel(private val platform: AppPlatform) {
                     check(otherChainConsent) { "Looking at the other chain needs your consent first." }
                     val (words, pass) = decodeSecret(secret)
                     val master = withContext(Dispatchers.Default) {
-                        com.kilombino.kilowallet.core.ln.LnOtherChain.master(com.kilombino.kilowallet.core.crypto.Bip39.toSeed(words, pass))
+                        val seed = com.kilombino.kilowallet.core.crypto.Bip39.toSeed(words, pass)
+                        try { com.kilombino.kilowallet.core.ln.LnOtherChain.master(seed) } finally { seed.fill(0) }
                     }
                     val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
                     scanner.electrum2(chainEp(s), chainPin(s), sha, prefs.get(pinKey(sha))) { xbt, other ->
@@ -1363,7 +1365,9 @@ class WalletModel(private val platform: AppPlatform) {
                             override fun shaUnspent(scriptHash: String) = other.listUnspent(scriptHash)
                                 .map { com.kilombino.kilowallet.core.ln.LnOtherChain.Utxo(it.txid, it.vout, it.value, it.height) }
                             override fun shaTx(txid: String) = com.kilombino.kilowallet.core.crypto.TxParse.parse(other.transaction(txid))
-                            override fun onBtc(txid: String) = runCatching { xbt.transaction(txid) }.isSuccess
+                            // Fail closed: a BTC server that can't answer stops the scan (isUnspent throws).
+                            override fun unspentOnBtc(coin: com.kilombino.kilowallet.core.ln.LnOtherChain.Coin) =
+                                xbt.isUnspent(coin.key.scriptHash, coin.txid, coin.vout, coin.value, coin.key.script)
                         }, gap.coerceIn(10, 500)) { _lnRecover.value = LnRecoverPhase.Busy(it) }
                     }
                 }.onSuccess { _lnRecover.value = LnRecoverPhase.Review(it) }
@@ -1387,12 +1391,14 @@ class WalletModel(private val platform: AppPlatform) {
         val f = (_lnRecover.value as? LnRecoverPhase.Review)?.found ?: return
         platform.seeds.load(I18n.tr("Move the coins on the other chain (SHA-256)")) { secret, error ->
             if (secret == null) { say(error ?: "Not unlocked: nothing was sent."); return@load }
+            // At once: a second tap finds Busy and does nothing (two sweeps of the same coins would conflict).
+            if (_lnRecover.value !is LnRecoverPhase.Review) return@load
+            _lnRecover.value = LnRecoverPhase.Busy("signing for the other chain…")
             scope.launch {
                 runCatching {
                     val toScript = Address.decodeToScriptPubKey(to.trim())
                     Address.requireSpendableDestination(toScript, "The address")
                     require(f.coins.none { it.key.script.contentEquals(toScript) }) { "That is one of the node's own addresses: pick another." }
-                    _lnRecover.value = LnRecoverPhase.Busy("signing for the other chain…")
                     val signed = withContext(Dispatchers.Default) {
                         val ln = com.kilombino.kilowallet.core.ln.LnOtherChain
                         ln.build(f.coins, toScript, ln.fee(f.coins, toScript, rate))
