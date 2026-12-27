@@ -50,6 +50,7 @@ import com.kilombino.kilowallet.core.ln.Inbound
 import com.kilombino.kilowallet.core.ln.Kilombino
 import com.kilombino.kilowallet.core.ln.Lnd
 import com.kilombino.kilowallet.core.ln.Liquidity
+import com.kilombino.kilowallet.core.ln.PayReview
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.kilombino.kilowallet.core.platform.ioDispatcher
 import com.kilombino.kilowallet.core.wallet.formatSats
@@ -491,7 +492,7 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf(ln.demoPay ?: "") }
     // What the dialog shows, frozen when it was read: the payment is made from it, never from the field.
-    var req by remember { mutableStateOf<com.kilombino.kilowallet.core.ln.PayReview?>(null) }
+    var req by remember { mutableStateOf<PayReview?>(null) }
     // A READ whose answer comes back after the field changed (or after a newer READ) is dropped.
     val reads = remember { com.kilombino.kilowallet.core.ln.ReadGate() }
     var busy by remember { mutableStateOf(false) }
@@ -534,22 +535,33 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
             scope.launch {
                 busy = true
                 try {
-                    val offer = Regex("(?i)\\blno1[0-9a-z]+").find(inv)?.value
+                    // A BOLT 12 offer whole: a long one can come split in parts joined by '+', and is
+                    // never read by its first part alone.
+                    val offer = PayReview.offerIn(inv)
                     // A damaged code says so here (Android 1.7.9, #7): LND's decode lets a broken offer through,
                     // and only the payment then fails (with an invalid incomplete group).
                     com.kilombino.kilowallet.core.ln.PayCode.payRefusal(offer ?: inv)?.let { msg = it to false; return@launch }
                     val node = (ln.status.value as? LightningModel.Status.Running)?.info?.pubkey ?: ""
-                    val code = offer?.lowercase() ?: inv
+                    val code = offer ?: inv
                     runCatching { withContext(ioDispatcher) { if (offer != null) Lnd.decodeOffer(code) else Lnd.decode(code) } }
                         .onSuccess { r ->
                             if (!reads.current(ticket)) return@onSuccess
-                            if (offer != null || r.blake2b) { req = com.kilombino.kilowallet.core.ln.PayReview(code, r, node); msg = null; return@onSuccess }
+                            // An invoice (or offer) already expired is not offered for paying.
+                            PayReview.expired(r, Lnd.host.nowSeconds())?.let { msg = it to false; return@onSuccess }
+                            // Nor an invoice whose amount would show rounded (a fraction of a sat).
+                            PayReview.amountProblem(r)?.let { msg = it to false; return@onSuccess }
+                            if (offer != null || r.blake2b) { req = PayReview(code, r, node); msg = null; return@onSuccess }
                             // A SHA-256 invoice: Kilombino's bridge can pay it, with its price first (Android 1.1.3).
                             val B = com.kilombino.kilowallet.core.ln.Bridge
                             if (r.sats <= 0L) { msg = B.text("no_amount") to false; return@onSuccess }
                             msg = "Asking Kilombino's bridge for the price…" to true
                             runCatching { withContext(ioDispatcher) { B.check(code) } }
-                                .onSuccess { e -> if (reads.current(ticket)) { msg = null; viaBridge = Triple(code, r, e) } }
+                                .onSuccess { e ->
+                                    if (!reads.current(ticket)) return@onSuccess
+                                    // The bridge's price must be for this invoice's amount.
+                                    if (e.sat != r.sats) { msg = PayReview.NOT_SHOWN_AMOUNT to false; return@onSuccess }
+                                    msg = null; viaBridge = Triple(code, r, e)
+                                }
                                 .onFailure { e -> if (reads.current(ticket)) msg = (e.message ?: "the bridge did not answer") to false }
                         }
                         .onFailure { if (reads.current(ticket)) msg = (it.message ?: "not a valid invoice") to false }
@@ -571,6 +583,8 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
         val feeLimit = ln.feeLimit(payAmount)
         val key = review.key
         val inFlight = paying.any { it.key == key }
+        // Single use: once PAY is pressed this review never pays again (a new READ makes a new one).
+        var sent by remember(review) { mutableStateOf(false) }
         KwAlertDialog(onDismissRequest = { req = null },
             title = { Text(if (r.sats > 0) "Pay ${formatSats(r.sats)} sats?" else if (r.offer != null) "Pay this offer?" else "Pay this invoice?",
                 style = MaterialTheme.typography.titleMedium) },
@@ -592,17 +606,20 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
                 }
             },
             confirmButton = {
-                TextButton(enabled = !inFlight && payAmount > 0, onClick = {
+                TextButton(enabled = !inFlight && !sent && payAmount > 0, onClick = {
+                    if (!review.claim()) return@TextButton
+                    sent = true
                     // Everything the payment uses, as shown now: the review read with the dialog, the amount and the fee limit.
                     val amount = if (r.sats > 0) null else payAmount
-                    val expect = com.kilombino.kilowallet.core.ln.PayReview.expectedMsat(r, amount)
+                    val expect = PayReview.expectedMsat(r, amount)
                     ln.startPayment(key, payAmount) {
-                        review.recheck((ln.status.value as? LightningModel.Status.Running)?.info?.pubkey)
+                        review.recheck((ln.status.value as? LightningModel.Status.Running)?.info?.pubkey, Lnd.host.nowSeconds())
                         val o = r.offer
-                        if (o != null) Lnd.payOffer(review.code, feeLimit, amountSats = amount, expectMsat = expect)
+                        if (o != null) Lnd.payOffer(review.code, feeLimit, amountSats = amount, expectMsat = expect,
+                            approved = { PayReview.nodeMismatch(review.node, (ln.status.value as? LightningModel.Status.Running)?.info?.pubkey) == null })
                         else Lnd.pay(review.code, feeLimit, amountSats = amount)
                     }
-                }) { Text(if (inFlight) "PAYING…" else "PAY", color = LnGold) }
+                }) { Text(if (inFlight || sent) "PAYING…" else "PAY", color = LnGold) }
             },
             dismissButton = { TextButton(onClick = { req = null }) { Text(if (inFlight) "HIDE" else "CANCEL", color = TextSoft) } },
             containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)
@@ -649,8 +666,12 @@ private fun BridgePay(ln: LightningModel, invoice: String, sha: Lnd.PayReq, est:
                 com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-bridge") {
                     val result = runCatching {
                         withContext(ioDispatcher) {
+                            // The invoice the bridge would pay must still be payable (its own expiry).
+                            PayReview.expired(sha, Lnd.host.nowSeconds(), marginSec = 60)?.let { throw IllegalStateException(it) }
                             step = "Getting the final price (after a small proof of work, a few seconds)…"
                             val q = B.quote(invoice, sha.hash)
+                            // The final price must be for this invoice's amount, as the estimate was.
+                            if (q.sat != sha.sats) throw IllegalStateException(PayReview.NOT_SHOWN_AMOUNT)
                             val hold = Lnd.decode(q.holdInvoice)
                             B.mismatch(hold, hold.msat, sha, q, est.maxPaySat, Lnd.host.nowSeconds())
                                 ?.let { throw IllegalStateException("Not paid: $it.") }
