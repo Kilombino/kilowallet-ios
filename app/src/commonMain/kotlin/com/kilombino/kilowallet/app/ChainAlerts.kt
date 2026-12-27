@@ -39,7 +39,7 @@ import kotlin.math.roundToLong
  * On iPhone there is no connection kept open in the background: [check] runs in iOS's background
  * refresh (when iOS decides, often every 15–30 minutes or more) and every minute while the app is
  * open. It compares what the server says now with what was seen last time, so it can run as often
- * as wanted: a second look at the same state says nothing.
+ * as wanted: repeat checks only drain outstanding address batches.
  *
  * Unlike Android, no price in Poolsats (that word never reaches the iOS app).
  */
@@ -99,6 +99,8 @@ object ChainAlerts {
         val addrs = c.addresses.map { it.address }.toSet()
         st.addrStatus.keys.retainAll(addrs)
         st.addrTxids.keys.retainAll(addrs)
+        st.addrMore.retainAll(addrs)
+        st.addrUnordered.retainAll(addrs)
         st.txDone.retainAll(c.txs.map { it.txid }.toSet())
         st.priceFired.retainAll(c.prices.map { it.id }.toSet())
         saveState(p, st)
@@ -142,11 +144,21 @@ object ChainAlerts {
 
     // ---------------------------------------------------------------- what was seen last time
 
+    private const val ADDRESS_WINDOW = 500
+    private const val ADDRESS_BATCH = 5
+
     internal class State(
         var lastHeight: Long = 0,
         var lastBits: Long = 0,
         val addrStatus: MutableMap<String, String?> = HashMap(),
         val addrTxids: MutableMap<String, MutableSet<String>> = HashMap(),
+        val addrMore: MutableSet<String> = HashSet(),
+        /**
+         * Addresses whose seen ids were saved before 1.8.2, from a HashSet: in no useful order.
+         * The first time each one's history is read they are put in history order, or, when the
+         * saved window was full (it may have kept any 500), the address starts again silently.
+         */
+        val addrUnordered: MutableSet<String> = HashSet(),
         val txDone: MutableSet<String> = HashSet(),
         /** Price alerts that fired and wait for the price to come back across before firing again. */
         val priceFired: MutableSet<String> = HashSet(),
@@ -157,6 +169,9 @@ object ChainAlerts {
         val st = State((o["lastHeight"] as? JsonPrimitive)?.longOrNull ?: 0, (o["lastBits"] as? JsonPrimitive)?.longOrNull ?: 0)
         (o["addrStatus"] as? JsonObject)?.forEach { (k, v) -> st.addrStatus[k] = (v as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull }
         (o["addrTxids"] as? JsonObject)?.forEach { (k, v) -> st.addrTxids[k] = v.jsonArray.map { it.jsonPrimitive.content }.toMutableSet() }
+        (o["addrMore"] as? JsonArray)?.forEach { st.addrMore += it.jsonPrimitive.content }
+        if (o["addrOrdered"] == null) st.addrUnordered += st.addrTxids.keys
+        else (o["addrUnordered"] as? JsonArray)?.forEach { st.addrUnordered += it.jsonPrimitive.content }
         (o["txDone"] as? JsonArray)?.forEach { st.txDone += it.jsonPrimitive.content }
         (o["priceFired"] as? JsonArray)?.forEach { st.priceFired += it.jsonPrimitive.content }
         st
@@ -166,7 +181,10 @@ object ChainAlerts {
         p.put(KEY_STATE, buildJsonObject {
             put("lastHeight", st.lastHeight); put("lastBits", st.lastBits)
             put("addrStatus", buildJsonObject { st.addrStatus.forEach { (k, v) -> put(k, v?.let { JsonPrimitive(it) } ?: JsonNull) } })
-            put("addrTxids", buildJsonObject { st.addrTxids.forEach { (k, v) -> put(k, buildJsonArray { v.toList().takeLast(500).forEach { add(JsonPrimitive(it)) } }) } })
+            put("addrTxids", buildJsonObject { st.addrTxids.forEach { (k, v) -> put(k, buildJsonArray { v.toList().takeLast(ADDRESS_WINDOW).forEach { add(JsonPrimitive(it)) } }) } })
+            put("addrMore", buildJsonArray { st.addrMore.forEach { add(JsonPrimitive(it)) } })
+            put("addrOrdered", true)
+            put("addrUnordered", buildJsonArray { st.addrUnordered.forEach { add(JsonPrimitive(it)) } })
             put("txDone", buildJsonArray { st.txDone.forEach { add(JsonPrimitive(it)) } })
             put("priceFired", buildJsonArray { st.priceFired.forEach { add(JsonPrimitive(it)) } })
         }.toString())
@@ -348,17 +366,43 @@ object ChainAlerts {
             val (a, sh) = pair
             val status = statuses.getOrNull(i)
             val known = st.addrStatus.containsKey(a.address)
-            if (known && st.addrStatus[a.address] == status) continue
+            if (known && a.address !in st.addrMore && st.addrStatus[a.address] == status) continue
             val history = runCatching { client.history(sh) }.getOrNull() ?: continue
-            val seen = st.addrTxids.getOrPut(a.address) { HashSet() }
-            val fresh = history.filter { it.txid !in seen }
-            if (known) {
-                for (h in fresh.take(5)) {
+            // Keep the silent baseline and subsequent batches in history order, not HashSet order.
+            val seen = st.addrTxids.getOrPut(a.address) { LinkedHashSet() }
+            val rows = history.distinctBy { it.txid }
+            // Saved before 1.8.2 (unordered): a full window may have kept any 500 ids, so what is
+            // missing from it can't be told new; start again silently. A partial one held every
+            // id seen, so it is only put in history order.
+            var restart = false
+            if (a.address in st.addrUnordered) {
+                if (seen.size >= ADDRESS_WINDOW) restart = true
+                else {
+                    val ordered = rows.map { it.txid }.filter { it in seen }
+                    val gone = seen.filter { it !in ordered }
+                    seen.clear(); seen += gone; seen += ordered
+                }
+                st.addrUnordered -= a.address
+            }
+            if (!known || restart) {
+                seen.clear()
+                rows.takeLast(ADDRESS_WINDOW).forEach { seen += it.txid }
+                st.addrMore -= a.address
+            } else {
+                // In a full window, earlier entries before the first retained transaction
+                // have aged out. Do not replay them whenever the status changes.
+                val start = if (seen.size < ADDRESS_WINDOW) 0 else
+                    rows.indexOfFirst { it.txid in seen }.coerceAtLeast(0)
+                val next = rows.asSequence().drop(start).filter { it.txid !in seen }
+                    .take(ADDRESS_BATCH + 1).toList()
+                for (h in next.take(ADDRESS_BATCH)) {
                     val delta = runCatching { amountFor(client, h.txid, Address.decodeToScriptPubKey(a.address)) }.getOrNull()
                     out += addressMoved(a, h.txid, delta, h.height > 0)
+                    seen += h.txid
                 }
+                // Re-read even with unchanged status; never mark the overflow as delivered.
+                if (next.size > ADDRESS_BATCH) st.addrMore += a.address else st.addrMore -= a.address
             }
-            seen += fresh.map { it.txid }
             st.addrStatus[a.address] = status
             changed = true
         }
@@ -367,14 +411,19 @@ object ChainAlerts {
     }
 
     /** What [txid] did to [script]: received minus spent, in sats (inputs looked up one by one, at most 25). */
-    private fun amountFor(client: ElectrumClient, txid: String, script: ByteArray): Long {
-        val tx = TxParse.parse(client.transaction(txid))
+    private fun amountFor(client: ElectrumClient, txid: String, script: ByteArray): Long? =
+        addressDelta(TxParse.parse(client.transaction(txid)), script) { TxParse.parse(client.transaction(it)) }
+
+    internal fun addressDelta(tx: TxParse.Tx, script: ByteArray, previous: (String) -> TxParse.Tx): Long? {
+        // A partial sum can turn a debit into an apparent credit. The caller already
+        // displays neutral "Address activity" when the amount cannot be resolved.
+        if (tx.inputs.size > 25) return null
         val received = tx.outputs.filter { it.scriptPubKey.contentEquals(script) }.sumOf { it.value }
         var spent = 0L
-        for (inp in tx.inputs.take(25)) {
-            if (inp.txid.all { it == '0' }) continue
-            val prev = runCatching { TxParse.parse(client.transaction(inp.txid)) }.getOrNull() ?: continue
-            val o = prev.outputs.getOrNull(inp.vout) ?: continue
+        for (inp in tx.inputs) {
+            if (inp.txid == "0".repeat(64) && inp.vout == -1 && tx.inputs.size == 1) continue
+            val prev = runCatching { previous(inp.txid) }.getOrNull() ?: return null
+            val o = prev.outputs.getOrNull(inp.vout) ?: return null
             if (o.scriptPubKey.contentEquals(script)) spent += o.value
         }
         return received - spent

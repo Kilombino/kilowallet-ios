@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -185,6 +186,66 @@ class ChainAlertsTest {
         assertTrue(a.sound)
     }
 
+    private val watchedAddress = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+    private val watch = ChainAlerts.Config(addresses = listOf(ChainAlerts.AddressWatch(watchedAddress)))
+    private fun entry(n: Int) = n.toString(16).padStart(64, '0') to 90
+    private fun FakeServer.setHistory(ids: IntRange) {
+        history[ChainAlerts.scriptHash(watchedAddress)!!] = ids.map(::entry)
+    }
+    private fun batch(p: Prefs, s: FakeServer) = look(p, s).map { it.id.substringAfterLast('.').toInt(16) }
+
+    @Test fun addressBurstDrainsEvenIfStatusStopsChanging() {
+        val p = MapPrefs()
+        ChainAlerts.save(p, watch)
+        val s = FakeServer(100, 0x1900b636L)
+        assertEquals(emptyList(), batch(p, s))
+        s.setHistory(1..12)
+        assertEquals((1..5).toList(), batch(p, s))
+        val restarted = MapPrefs().also { it.m.putAll(p.m) }
+        assertEquals((6..10).toList(), batch(restarted, s))
+        assertEquals(listOf(11, 12), batch(restarted, s))
+        assertEquals(emptyList(), batch(restarted, s))
+    }
+
+    @Test fun addressBurstKeepsNewArrivalsAndForgetsRemovedWatches() {
+        val p = MapPrefs()
+        val s = FakeServer(100, 0x1900b636L)
+        ChainAlerts.save(p, watch)
+        s.setHistory(1..4)
+        assertEquals(emptyList(), batch(p, s))
+        s.setHistory(1..11)
+        assertEquals((5..9).toList(), batch(p, s))
+        s.setHistory(1..16)
+        assertEquals((10..14).toList(), batch(p, s))
+        ChainAlerts.save(p, ChainAlerts.Config())
+        ChainAlerts.save(p, watch)
+        assertEquals(emptyList(), batch(p, s))
+        s.setHistory(1..17)
+        assertEquals(listOf(17), batch(p, s))
+    }
+
+    @Test fun longAddressHistoryDoesNotReplayEvictedTransactions() {
+        val p = MapPrefs()
+        val s = FakeServer(100, 0x1900b636L)
+        ChainAlerts.save(p, watch)
+        s.setHistory(1..620)
+        assertEquals(emptyList(), batch(p, s))
+        s.setHistory(1..627)
+        assertEquals((621..625).toList(), batch(p, s))
+        assertEquals(listOf(626, 627), batch(p, s))
+        assertEquals(emptyList(), batch(p, s))
+    }
+
+    @Test fun repeatedHistoryRowsCountOnlyOnce() {
+        val p = MapPrefs()
+        val s = FakeServer(100, 0x1900b636L)
+        ChainAlerts.save(p, watch)
+        assertEquals(emptyList(), batch(p, s))
+        s.history[ChainAlerts.scriptHash(watchedAddress)!!] = listOf(entry(1), entry(1), entry(2))
+        assertEquals(listOf(1, 2), batch(p, s))
+        assertEquals(emptyList(), batch(p, s))
+    }
+
     @Test fun anAddressNotifiesOnlyWhatIsNew() {
         val p = MapPrefs()
         val addr = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
@@ -199,5 +260,42 @@ class ChainAlertsTest {
         assertEquals("Address activity · bc1qar0srr…wf5mdq", a.title)
         assertEquals("New transaction · 0 conf", a.body)
         assertEquals(emptyList(), look(p, s))
+    }
+
+    /** As saved before 1.8.2: no order marker, the address's ids in HashSet order ([ids], shuffled here). */
+    private fun makeLegacy(p: MapPrefs, ids: List<Int>) {
+        val o = Json.parseToJsonElement(p.m["alerts.state"]!!).jsonObject.toMutableMap()
+        o.remove("addrOrdered"); o.remove("addrUnordered"); o.remove("addrMore")
+        o["addrTxids"] = buildJsonObject {
+            put(watchedAddress, buildJsonArray { ids.shuffled(kotlin.random.Random(7)).forEach { add(JsonPrimitive(entry(it).first)) } })
+        }
+        p.m["alerts.state"] = JsonObject(o).toString()
+    }
+
+    @Test fun aPartialLegacyCacheIsPutInOrderAndLosesNothing() {
+        val p = MapPrefs()
+        val s = FakeServer(100, 0x1900b636L)
+        ChainAlerts.save(p, watch)
+        s.setHistory(1..10)
+        assertEquals(emptyList(), batch(p, s))
+        makeLegacy(p, (1..10).toList())
+        s.setHistory(1..13)
+        assertEquals(listOf(11, 12, 13), batch(p, s))
+        assertEquals(emptyList(), batch(p, s))
+    }
+
+    @Test fun aFullLegacyCacheStartsAgainSilentlyInsteadOfReplayingOldOnes() {
+        val p = MapPrefs()
+        val s = FakeServer(100, 0x1900b636L)
+        ChainAlerts.save(p, watch)
+        s.setHistory(1..620)
+        assertEquals(emptyList(), batch(p, s))
+        // Any 500 of the 620, as a HashSet's takeLast(500) kept them.
+        makeLegacy(p, (1..620).shuffled(kotlin.random.Random(3)).take(500))
+        s.setHistory(1..622)
+        assertEquals(emptyList(), batch(p, s))
+        s.setHistory(1..623)
+        assertEquals(listOf(623), batch(p, s))
+        assertEquals(emptyList(), batch(p, s))
     }
 }

@@ -267,7 +267,7 @@ class I18nTest {
         // Settings → Notifications (Android 1.7.9): the kept settings' JSON keys and preference keys, the notifications'
         // ids, the metric prefixes, the price feed's query, a grade the code matches, what is the same in Spanish
         // ("0 conf", the chain's name), pieces of a block's time, and the screenshot runs' names and public test values.
-        "addrStatus", "addrTxids", "alerts", "alerts.txsh.", "confs", "difficulty", "everyBlock", "heights", "label", "lastBits",
+        "addrMore", "addrOrdered", "addrStatus", "addrTxids", "addrUnordered", "alerts", "alerts.txsh.", "confs", "difficulty", "everyBlock", "heights", "label", "lastBits",
         "lastHeight", "priceFired", "prices", "txDone", "txs", "unit", "p", "p12", "kw.addr.", "kw.difficulty.12", "kw.height.12",
         "kw.price.", "kw.txconf.", "E", "G", "M", "P", "T", "?tip=12", "pristine", "0 conf", "Bitcoin", "−12 345 sats",
         "12 s", "12 min", "12 345 h 12 345", "12 345 d 12 345 h", "demo-p1", "demo-p2", "ln-pay-bad", "node-reminder", "pp5qqqsyq", "pp5qqqqqsyq",
