@@ -1358,7 +1358,8 @@ class WalletModel(private val platform: AppPlatform) {
                     val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
                     scanner.electrum2(chainEp(s), chainPin(s), sha, prefs.get(pinKey(sha))) { xbt, other ->
                         com.kilombino.kilowallet.core.ln.LnOtherChain.scan(master, object : com.kilombino.kilowallet.core.ln.LnOtherChain.Chains {
-                            override fun used(scriptHash: String) = other.history(scriptHash).isNotEmpty() || xbt.history(scriptHash).isNotEmpty()
+                            override fun usedOnSha(scriptHash: String) = other.history(scriptHash).isNotEmpty()
+                            override fun usedOnBtc(scriptHash: String) = xbt.history(scriptHash).isNotEmpty()
                             override fun shaUnspent(scriptHash: String) = other.listUnspent(scriptHash)
                                 .map { com.kilombino.kilowallet.core.ln.LnOtherChain.Utxo(it.txid, it.vout, it.value, it.height) }
                             override fun shaTx(txid: String) = com.kilombino.kilowallet.core.crypto.TxParse.parse(other.transaction(txid))

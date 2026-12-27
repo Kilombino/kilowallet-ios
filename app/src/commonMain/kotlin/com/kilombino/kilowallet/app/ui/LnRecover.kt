@@ -99,7 +99,9 @@ fun LnRecoverPanel(model: WalletModel, platform: AppPlatform, accent: Color, onC
 @Composable
 private fun Found(model: WalletModel, platform: AppPlatform, f: LnOtherChain.Found, accent: Color) {
     val small = MaterialTheme.typography.bodySmall
-    Text("Checked ${f.scanned} addresses of the node, ${f.used} used.", color = TextFaint, style = small)
+    // BTC use only widens the search (the gap); what matters here is the other chain's column.
+    Text(if (f.usedOnSha == 0) "Checked ${f.scanned} addresses of the node: ${f.usedOnBtc} used on BTC; on the other chain: none."
+         else "Checked ${f.scanned} addresses of the node: ${f.usedOnBtc} used on BTC, ${f.usedOnSha} on the other chain.", color = TextFaint, style = small)
     if (f.unconfirmed.isNotEmpty()) Text("${f.unconfirmed.size} coins still unconfirmed on the other chain: look again once they confirm.", color = Warn, style = small)
     if (f.alsoOnBtc.isNotEmpty()) Text("${f.alsoOnBtc.size} coins also exist on Bitcoin BLAKE2b (BTC): they are the node's and are left alone.", color = TextSoft, style = small)
     if (f.coins.isEmpty()) {

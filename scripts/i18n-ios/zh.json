@@ -646,5 +646,7 @@
  "How to connect your own node ›": "如何连接你自己的节点 ›",
  "Release your coin": "释放你的币",
  "The round's coins are no longer in the wallet: they were already moved.": "该轮的币已不在钱包中：它们已被移走。",
- "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "使用对应的端口：ssl:// 配 SSL 端口，tcp:// 配普通端口（Umbrel 和 .onion 上为 50001）。两者不匹配时，连接会显示为关闭或中断。"
+ "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "使用对应的端口：ssl:// 配 SSL 端口，tcp:// 配普通端口（Umbrel 和 .onion 上为 50001）。两者不匹配时，连接会显示为关闭或中断。",
+ "Checked {0} addresses of the node: {1} used on BTC; on the other chain: none.": "已检查节点的 {0} 个地址：{1} 个在 BTC 上用过；另一条链上：没有。",
+ "Checked {0} addresses of the node: {1} used on BTC, {2} on the other chain.": "已检查节点的 {0} 个地址：{1} 个在 BTC 上用过，{2} 个在另一条链上用过。"
 }

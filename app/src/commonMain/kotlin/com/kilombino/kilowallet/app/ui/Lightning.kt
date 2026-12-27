@@ -49,6 +49,8 @@ import com.kilombino.kilowallet.app.i18n.Text
 import com.kilombino.kilowallet.core.ln.Inbound
 import com.kilombino.kilowallet.core.ln.Kilombino
 import com.kilombino.kilowallet.core.ln.Lnd
+import com.kilombino.kilowallet.core.ln.Liquidity
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.kilombino.kilowallet.core.platform.ioDispatcher
 import com.kilombino.kilowallet.core.wallet.formatSats
 import kotlinx.coroutines.delay
@@ -222,7 +224,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
         LnSheet.Fund -> FundSheet(ln, platform, model)
         LnSheet.Open -> OpenSheet(ln, b?.onchainConfirmed ?: 0)
         LnSheet.Receive -> {
-            ReceiveLn(ln, platform, i.syncedChain && s.channels.any { it.active })
+            ReceiveLn(ln, platform, i.syncedChain && s.channels.any { it.active }, s.channels)
             ReusableOffer(ln, platform)
             Movements(book.filter { it.delta > 0 }, "Invoices paid to you", hide)
         }
@@ -233,6 +235,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     if (s.pending.isNotEmpty() || s.channels.isNotEmpty() || s.closing.isNotEmpty()) Panel(accent = LnGold) {
         SectionLabel("Channels (${s.channels.size}" + (if (s.pending.isNotEmpty()) " · ${s.pending.size} opening" else "") +
             (if (s.closing.isNotEmpty()) " · ${s.closing.size} closing" else "") + ")", LnGold)
+        if (s.channels.isNotEmpty()) LiquidityTotals(s.channels, hide)
         s.pending.forEach { p ->
             Text(p.peer.take(16) + "…  " + hide(formatSats(p.capacity)) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
             Text("opening" + (if (p.confirmationsLeft > 0) " · ${p.confirmationsLeft} confirmations left" else " · waiting for the first confirmation"),
@@ -242,8 +245,12 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
             Spacer(Modifier.height(4.dp))
             val name = c.peerAlias.ifBlank { c.peer.take(16) + "…" }
             Text(name + "  " + hide(formatSats(c.capacity)) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
-            Text((if (c.active) "active" else "offline") + " · yours " + hide(formatSats(c.local)) + " · can receive " + hide(formatSats(c.remote)),
+            LiquidityBar(c)
+            Text("${if (c.active) "active" else "offline"} · can send ${hide(formatSats(c.sendable))} · can receive ${hide(formatSats(c.receivable))}",
                 style = MaterialTheme.typography.bodySmall, color = if (c.active) TextSoft else Warn)
+            if (c.localReserve > 0 || c.remoteReserve > 0)
+                Text("yours ${hide(formatSats(c.local))} · reserve kept in the channel: ${hide(formatSats(c.localReserve))} yours, " +
+                    "${hide(formatSats(c.remoteReserve))} theirs", style = MaterialTheme.typography.labelSmall, color = TextFaint)
             if (!c.active && c.peer == Kilombino.NODE) ln.linkError?.let { e ->
                 val starting = e.lines().all { "still in the process of starting" in it || "starting" in it }
                 Text(if (starting) "The node is still starting: it connects by itself in a minute or two."
@@ -425,7 +432,7 @@ private fun ReusableOffer(ln: LightningModel, platform: AppPlatform) {
 }
 
 @Composable
-private fun ReceiveLn(ln: LightningModel, platform: AppPlatform, ready: Boolean) {
+private fun ReceiveLn(ln: LightningModel, platform: AppPlatform, ready: Boolean, channels: List<Lnd.Channel> = emptyList()) {
     val scope = rememberCoroutineScope()
     var amount by remember { mutableStateOf("") }
     var memo by remember { mutableStateOf("") }
@@ -448,7 +455,17 @@ private fun ReceiveLn(ln: LightningModel, platform: AppPlatform, ready: Boolean)
         SectionLabel("Invoice", LnGold)
         paid?.let { Text("⚡✅ Paid! " + formatSats(it) + " sats", style = MaterialTheme.typography.titleLarge, color = Good) }
         if (!ready) Explain("You need an active channel, and can receive only up to what the other side holds in it (\"can receive\" under Channels). A new channel you opened starts with everything on your side.")
+        val t = Liquidity.totals(channels)
+        if (ready) Text("You can receive up to ${formatSats(t.canReceive)} sats; at most ${formatSats(t.maxReceivePerPayment)} in one payment.",
+            style = MaterialTheme.typography.bodySmall, color = TextSoft)
         Field(amount, { amount = it.filter(Char::isDigit) }, "Sats", keyboard = KeyboardType.Number)
+        val want = amount.toLongOrNull() ?: 0L
+        if (ready && want > 0) when {
+            want > t.canReceive -> Text("More than your channels can receive (${formatSats(t.canReceive)} sats): the payment would fail.",
+                style = MaterialTheme.typography.bodySmall, color = Warn)
+            want > t.maxReceivePerPayment -> Text("More than one channel can take (${formatSats(t.maxReceivePerPayment)} sats): it arrives only if the payer splits it over several channels.",
+                style = MaterialTheme.typography.bodySmall, color = Warn)
+        }
         Field(memo, { memo = it }, "Note (optional, the payer sees it)")
         PrimaryButton(if (busy) "CREATING…" else "CREATE INVOICE", Modifier.fillMaxWidth(), color = LnGold,
             enabled = !busy && (amount.toLongOrNull() ?: 0) > 0) {
@@ -558,7 +575,7 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
                             style = MaterialTheme.typography.bodySmall, color = TextSoft)
                         Field(askedText, { askedText = it.filter(Char::isDigit) }, "Sats", keyboard = KeyboardType.Number)
                     }
-                    if (channels.none { it.active && it.local >= payAmount }) Text("No active channel has that much on your side.",
+                    if (channels.none { it.active && it.sendable >= payAmount }) Text("No active channel has that much on your side.",
                         style = MaterialTheme.typography.bodySmall, color = Warn)
                 }
             },
@@ -794,4 +811,32 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
             dismissButton = { TextButton(onClick = { quote = null }) { Text("CANCEL", color = TextSoft) } },
             containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)
     }
+}
+
+/**
+ * One channel's liquidity: what this side can send (gold), the two reserves nobody can pay out
+ * (faint, each on its own side) and what it can receive (green). Offline channels draw greyed.
+ */
+@Composable
+internal fun LiquidityBar(c: Lnd.Channel) {
+    val send = c.sendable.coerceAtLeast(0); val recv = c.receivable.coerceAtLeast(0)
+    val mine = (c.local - send).coerceAtLeast(0)
+    val theirs = (c.remote - recv).coerceAtLeast(0)
+    val parts = listOf(send to LnGold, mine to TextFaint.copy(alpha = 0.45f), theirs to TextFaint.copy(alpha = 0.3f), recv to Good)
+        .filter { it.first > 0 }
+    val dim = if (c.active) 1f else 0.4f
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(8.dp).clip(RoundedCornerShape(4.dp))
+        .background(TextFaint.copy(alpha = 0.15f))) {
+        parts.forEach { (v, col) -> Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(col.copy(alpha = col.alpha * dim))) }
+    }
+}
+
+/** Over every channel: how much can come in (and the most in one payment) and how much can go out. */
+@Composable
+private fun LiquidityTotals(channels: List<Lnd.Channel>, hide: (String) -> String) {
+    val t = Liquidity.totals(channels)
+    Text("Can send ${hide(formatSats(t.canSend))} · can receive ${hide(formatSats(t.canReceive))} sats",
+        style = MaterialTheme.typography.bodySmall, color = TextMain)
+    Text("Max per payment: send ${hide(formatSats(t.maxSendPerPayment))} · receive ${hide(formatSats(t.maxReceivePerPayment))}",
+        style = MaterialTheme.typography.labelSmall, color = TextFaint)
 }

@@ -40,7 +40,8 @@ class LnOtherChainTest {
         val txs = mapOf("aa".repeat(32) to fakeTx(50_000, k25.script), "bb".repeat(32) to fakeTx(30_000, k49.script),
             "cc".repeat(32) to fakeTx(20_000, k25.script))
         val found = LnOtherChain.scan(m, object : LnOtherChain.Chains {
-            override fun used(scriptHash: String) = scriptHash in usedOnBtc || scriptHash == k25.scriptHash || scriptHash == k49.scriptHash
+            override fun usedOnBtc(scriptHash: String) = scriptHash in usedOnBtc
+            override fun usedOnSha(scriptHash: String) = scriptHash == k25.scriptHash || scriptHash == k49.scriptHash
             override fun shaUnspent(scriptHash: String) = when (scriptHash) {
                 k25.scriptHash -> listOf(LnOtherChain.Utxo("aa".repeat(32), 0, 50_000, 900_000), LnOtherChain.Utxo("cc".repeat(32), 0, 20_000, 900_001))
                 k49.scriptHash -> listOf(LnOtherChain.Utxo("bb".repeat(32), 0, 30_000, 900_002))
@@ -51,6 +52,9 @@ class LnOtherChainTest {
         }, gap = 10)
         assertEquals(80_000, found.total)
         assertEquals(1, found.alsoOnBtc.size)
+        // Counted apart (1.8.1): 24 used on BTC only, 2 on the other chain.
+        assertEquals(24, found.usedOnBtc)
+        assertEquals(2, found.usedOnSha)
         val to = Address.decodeToScriptPubKey("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
         val fee = LnOtherChain.fee(found.coins, to, 2.0)
         val tx = TxParse.parse(LnOtherChain.build(found.coins, to, fee).rawHex)

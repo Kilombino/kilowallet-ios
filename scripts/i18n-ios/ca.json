@@ -645,5 +645,7 @@
  "How to connect your own node ›": "Com connectar el teu propi node ›",
  "Release your coin": "Allibera la teva moneda",
  "The round's coins are no longer in the wallet: they were already moved.": "Les monedes de la ronda ja no són a la cartera: ja s'han mogut.",
- "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "Fes servir el port que correspongui: ssl:// amb el port SSL, tcp:// amb el normal (50001 a Umbrel i en una .onion). Si no coincideixen, la connexió surt tancada o trencada."
+ "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (50001 on Umbrel and on a .onion). If they don't match, the connection shows as closed or broken.": "Fes servir el port que correspongui: ssl:// amb el port SSL, tcp:// amb el normal (50001 a Umbrel i en una .onion). Si no coincideixen, la connexió surt tancada o trencada.",
+ "Checked {0} addresses of the node: {1} used on BTC; on the other chain: none.": "Revisades {0} adreces del node: {1} fetes servir a BTC; a l'altra cadena: cap.",
+ "Checked {0} addresses of the node: {1} used on BTC, {2} on the other chain.": "Revisades {0} adreces del node: {1} fetes servir a BTC, {2} a l'altra cadena."
 }
