@@ -221,7 +221,7 @@ internal fun CloseChannelDialog(c: Lnd.Channel, ln: LightningModel, onDone: () -
             else TextButton(enabled = !busy && (force || dest != 2 || pasted.length > 20) && (force || closeRate <= HIGH_FEE_RATE || closeFeeOk), onClick = {
                 busy = true; msg = null
                 val to = if (!force && dest == 2) pasted else null
-                scope.launch {
+                com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-close") {
                     runCatching { withContext(ioDispatcher) { Lnd.closeChannel(c.point, force, to, closeRate.coerceAtLeast(1)) } }
                         .onSuccess { msg = "Closing: transaction ${it.take(12)}…" to true; ln.refresh() }
                         .onFailure { msg = (it.message ?: "could not close") to false }
@@ -354,7 +354,7 @@ internal fun PayOnchainPanel(ln: LightningModel) {
         confirmButton = {
             TextButton(enabled = sendRate <= HIGH_FEE_RATE || sendFeeOk, onClick = {
                 confirm = false; busy = true; msg = null
-                scope.launch {
+                com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-sendcoins") {
                     runCatching {
                         withContext(ioDispatcher) {
                             Lnd.sendCoins(address.removePrefix("bitcoin:"), amount.toLongOrNull() ?: 0, sendRate.coerceAtLeast(1), all, chosen.map { it.outpoint })

@@ -383,7 +383,7 @@ private fun OpenSheet(ln: LightningModel, onchain: Long) {
         PrimaryButton(if (busy) "OPENING…" else "OPEN CHANNEL", Modifier.fillMaxWidth(), color = LnGold,
             enabled = !busy && (amount.toLongOrNull() ?: 0) >= 20_000) {
             busy = true; msg = null
-            scope.launch {
+            com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-open") {
                 runCatching {
                     withContext(ioDispatcher) {
                         val (pk, hosts) = if (custom) node.substringBefore('@') to listOf(node.substringAfter('@', "")).filter { it.isNotEmpty() }
@@ -632,7 +632,7 @@ private fun BridgePay(ln: LightningModel, invoice: String, sha: Lnd.PayReq, est:
         confirmButton = {
             TextButton(enabled = !busy && wait == 0, onClick = {
                 busy = true
-                scope.launch {
+                com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-bridge") {
                     val result = runCatching {
                         withContext(ioDispatcher) {
                             step = "Getting the final price (after a small proof of work, a few seconds)…"
@@ -798,7 +798,7 @@ private fun InboundPanel(ln: LightningModel, s: LightningModel.Status.Running) {
             confirmButton = {
                 TextButton(onClick = {
                     quote = null; orderId = q.id; status = "Paying the fee and waiting for the channel…"
-                    scope.launch {
+                    com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-inbound") {
                         runCatching {
                             withContext(ioDispatcher) {
                                 Inbound.mismatch(q, millions * 1_000_000L, info?.feePerMillion ?: -1)?.let { throw IllegalStateException(it) }

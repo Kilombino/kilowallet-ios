@@ -1194,7 +1194,7 @@ class WalletModel(private val platform: AppPlatform) {
         val s = _state.value
         val p = s.send as? SendPhase.Psbt ?: return
         _state.update { it.copy(send = SendPhase.Signing) }
-        scope.launch {
+        com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "send") {
             runCatching {
                 // The signer got either PSBT (same transaction): old-style signatures only count when the
                 // legacy one was made, its coins checked absent from the SHA-256 chain.
@@ -1296,7 +1296,7 @@ class WalletModel(private val platform: AppPlatform) {
         platform.seeds.load(reason) { secret, error ->
             if (secret == null) { say(error ?: "Not unlocked: nothing was sent."); return@load }
             _state.update { it.copy(send = SendPhase.Signing) }
-            scope.launch {
+            com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "send") {
                 runCatching {
                     // A pool may have reached its closing or signing step while the review was open:
                     // its coins are taken now, so spending one here would break that round (as Android 1.5.x).
@@ -1367,7 +1367,9 @@ class WalletModel(private val platform: AppPlatform) {
                             override fun shaTx(txid: String) = com.kilombino.kilowallet.core.crypto.TxParse.parse(other.transaction(txid))
                             // Fail closed: a BTC server that can't answer stops the scan (isUnspent throws).
                             override fun unspentOnBtc(coin: com.kilombino.kilowallet.core.ln.LnOtherChain.Coin) =
-                                xbt.isUnspent(coin.key.scriptHash, coin.txid, coin.vout, coin.value, coin.key.script)
+                                coin.outpoint in com.kilombino.kilowallet.core.chain.OtherChain.unspentOn(
+                                    com.kilombino.kilowallet.core.chain.OtherChain.Lookup.of(xbt),
+                                    listOf(com.kilombino.kilowallet.core.chain.OtherChain.Coin(coin.txid, coin.vout, coin.value, coin.key.script)))
                         }, gap.coerceIn(10, 500)) { _lnRecover.value = LnRecoverPhase.Busy(it) }
                     }
                 }.onSuccess { _lnRecover.value = LnRecoverPhase.Review(it) }
@@ -1394,14 +1396,18 @@ class WalletModel(private val platform: AppPlatform) {
             // At once: a second tap finds Busy and does nothing (two sweeps of the same coins would conflict).
             if (_lnRecover.value !is LnRecoverPhase.Review) return@load
             _lnRecover.value = LnRecoverPhase.Busy("signing for the other chain…")
-            scope.launch {
+            com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-recover") {
                 runCatching {
                     val toScript = Address.decodeToScriptPubKey(to.trim())
                     Address.requireSpendableDestination(toScript, "The address")
                     require(f.coins.none { it.key.script.contentEquals(toScript) }) { "That is one of the node's own addresses: pick another." }
                     val signed = withContext(Dispatchers.Default) {
                         val ln = com.kilombino.kilowallet.core.ln.LnOtherChain
-                        ln.build(f.coins, toScript, ln.fee(f.coins, toScript, rate))
+                        // The node's keys derived again now, from the words just unlocked; the review held none.
+                        val (words, pass) = decodeSecret(secret)
+                        val seed = com.kilombino.kilowallet.core.crypto.Bip39.toSeed(words, pass)
+                        val master = try { ln.master(seed) } finally { seed.fill(0) }
+                        ln.build(master, f.coins, toScript, ln.fee(f.coins, toScript, rate))
                     }
                     val sha = NodeEndpoint(SHA256_HOST, SHA256_PORT, true)
                     scanner.broadcast(signed.rawHex, sha, prefs.get(pinKey(sha)))

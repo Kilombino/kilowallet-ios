@@ -210,21 +210,41 @@ object Psbt {
 
     // --------------------------------------------------------------------------- finishing
 
-    /** Strict DER (30 len 02 rlen r 02 slen s) to 32-byte r and s, big-endian. */
+    /**
+     * Strict DER (BIP-66, as Android 1.8.1's Ecdsa.parseDerStrict) to 32-byte r and s, big-endian: `30 len 02 rlen r
+     * 02 slen s`, exact lengths, minimal positive integers (no needless 0x00, no high bit without one), nothing after,
+     * 8–72 bytes, r and s in 1..N-1. Anything else is refused, never read as best it can.
+     */
     internal fun der(sig: ByteArray): Pair<ByteArray, ByteArray> {
-        require(sig.size >= 8 && sig[0] == 0x30.toByte() && (sig[1].toInt() and 0xff) == sig.size - 2) { "bad signature encoding" }
-        var o = 2
-        fun int(): ByteArray {
-            require(sig[o] == 0x02.toByte()); val l = sig[o + 1].toInt() and 0xff
-            require(l in 1..33 && o + 2 + l <= sig.size)
-            val v = sig.copyOfRange(o + 2, o + 2 + l).dropWhile { it.toInt() == 0 }.toByteArray()
-            require(v.size <= 32) { "bad signature encoding" }
-            o += 2 + l
-            return ByteArray(32 - v.size) + v
+        fun u(i: Int) = sig[i].toInt() and 0xff
+        require(sig.size in 8..72) { "bad signature encoding (length)" }
+        require(u(0) == 0x30 && u(1) == sig.size - 2) { "bad signature encoding (header)" }
+        require(u(2) == 0x02) { "bad signature encoding (r)" }
+        val rLen = u(3)
+        require(rLen in 1..33 && 4 + rLen + 2 <= sig.size) { "bad signature encoding (r length)" }
+        require(u(4) and 0x80 == 0) { "bad signature encoding (negative r)" }
+        require(!(rLen > 1 && u(4) == 0 && u(5) and 0x80 == 0)) { "bad signature encoding (padded r)" }
+        val sAt = 4 + rLen
+        require(u(sAt) == 0x02) { "bad signature encoding (s)" }
+        val sLen = u(sAt + 1)
+        require(sLen in 1..33 && sAt + 2 + sLen == sig.size) { "bad signature encoding (s length)" }
+        require(u(sAt + 2) and 0x80 == 0) { "bad signature encoding (negative s)" }
+        require(!(sLen > 1 && u(sAt + 2) == 0 && u(sAt + 3) and 0x80 == 0)) { "bad signature encoding (padded s)" }
+        fun to32(v: ByteArray): ByteArray {
+            val t = v.dropWhile { it.toInt() == 0 }.toByteArray()
+            require(t.size <= 32) { "bad signature (r or s out of range)" }
+            return ByteArray(32 - t.size) + t
         }
-        val r = int(); val s = int()
-        require(o == sig.size) { "bad signature encoding" }
+        val r = to32(sig.copyOfRange(4, 4 + rLen)); val s = to32(sig.copyOfRange(sAt + 2, sig.size))
+        for (v in listOf(r, s)) require(v.any { it.toInt() != 0 } && below(v, CURVE_N)) { "bad signature (r or s out of range)" }
         return r to s
+    }
+
+    /** The curve order N, big-endian. */
+    private val CURVE_N = Hashes.hexToBytes("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+    private fun below(a: ByteArray, b: ByteArray): Boolean {
+        for (i in a.indices) { val x = a[i].toInt() and 0xff; val y = b[i].toInt() and 0xff; if (x != y) return x < y }
+        return false
     }
 
     /** N / 2, the largest standard (low) S. */

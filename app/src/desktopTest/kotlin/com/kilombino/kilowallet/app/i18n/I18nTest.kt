@@ -159,6 +159,8 @@ class I18nTest {
 
     /** Not shown, or the same in every language: demo and preference keys, units, numbers, names. */
     private val neutral = listOf(
+        // 1.8.1: the keys of SpendGuard (one spend of each kind at a time), never shown.
+        "ark-spend", "ln-close", "ln-inbound", "ln-open", "ln-recover", "ln-sendcoins", "ln-bridge",
         // 1.8.0: the node guide's drawn pages (the node's own English labels and sample values) and the fee unit.
         "Connect", "Host", "Port", "LAN", "UMBREL", "STARTOS", "Interfaces › Electrum", "umbrel.local", "50001",
         "umbrel.local:50001", "f3t2…k9qd.onion:50001", "ssl://adjective-noun.local:50002", "sat/vB",

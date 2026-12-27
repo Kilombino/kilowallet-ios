@@ -102,8 +102,9 @@ class ArkModel(private val platform: AppPlatform) {
     fun syncNow() { if (!demo && _view.value == View.Ready) scope.launch { Ark.syncOnchain(); reload() } }
 
     /** Runs an action off the screen, with its label while it works and its result after. */
-    fun run(label: String, block: suspend () -> String?) {
-        scope.launch {
+    fun run(label: String, guard: String? = null, block: suspend () -> String?) {
+        // A spend runs once at a time (a second tap while it signs does nothing); other actions as before.
+        val body: suspend kotlinx.coroutines.CoroutineScope.() -> Unit = {
             _busy.value = label; _message.value = null
             val token = ark?.beginArkWork(label)
             _message.value = try { block() } catch (e: Exception) { "Error: " + (e.message ?: e.toString()) }
@@ -111,6 +112,7 @@ class ArkModel(private val platform: AppPlatform) {
             _busy.value = null
             runCatching { reload() }
         }
+        if (guard != null) com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, guard, body) else scope.launch(block = body)
     }
 
     fun say(text: String?) { _message.value = text }
@@ -119,7 +121,7 @@ class ArkModel(private val platform: AppPlatform) {
     fun secured(what: String, label: String, block: suspend () -> String?) {
         platform.seeds.load(what) { secret, error ->
             if (secret == null) _message.value = "Error: " + (error ?: "not unlocked")
-            else run(label, block)
+            else run(label, "ark-spend", block)
         }
     }
 

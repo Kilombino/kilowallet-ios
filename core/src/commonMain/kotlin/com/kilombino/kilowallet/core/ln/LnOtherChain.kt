@@ -2,6 +2,7 @@ package com.kilombino.kilowallet.core.ln
 
 import com.kilombino.kilowallet.core.crypto.Address
 import com.kilombino.kilowallet.core.crypto.Bip32Priv
+import com.kilombino.kilowallet.core.crypto.Ec
 import com.kilombino.kilowallet.core.crypto.ScriptType
 import com.kilombino.kilowallet.core.crypto.TxBuilder
 import com.kilombino.kilowallet.core.crypto.TxParse
@@ -27,8 +28,8 @@ object LnOtherChain {
     )
 
     /** One address of the node: its path and type, and the key that spends it. */
-    class Key(val path: String, val type: ScriptType, val node: Bip32Priv.ExtendedPrivKey) {
-        val pubkey: ByteArray by lazy { node.publicKey() }
+    /** One address of the node: path, type and public key only (no private key in what a scan finds; [build] derives it again). */
+    class Key(val path: String, val type: ScriptType, val pubkey: ByteArray) {
         val script: ByteArray by lazy { Address.scriptPubKey(pubkey, type) }
         val address: String by lazy { Address.encode(pubkey, type) }
         val scriptHash: String by lazy { Address.electrumScriptHash(script) }
@@ -77,7 +78,7 @@ object LnOtherChain {
 
     /** The key at [index] of [base] under [master]. */
     fun key(master: Bip32Priv.ExtendedPrivKey, base: String, type: ScriptType, index: Int): Key =
-        Key("$base/$index", type, Bip32Priv.derivePath(master, "$base/$index"))
+        Key("$base/$index", type, Bip32Priv.derivePath(master, "$base/$index").publicKey())
 
     /**
      * Walks every branch until [gap] addresses in a row were never used on either chain (an address the node
@@ -91,7 +92,7 @@ object LnOtherChain {
             val branch = Bip32Priv.derivePath(master, base)
             var i = 0; var empty = 0
             while (empty < gap) {
-                val k = Key("$base/$i", type, Bip32Priv.deriveChild(branch, i))
+                val k = Key("$base/$i", type, Bip32Priv.deriveChild(branch, i).publicKey())
                 scanned++
                 val onSha = chains.usedOnSha(k.scriptHash)
                 val onBtcChain = chains.usedOnBtc(k.scriptHash)
@@ -120,20 +121,34 @@ object LnOtherChain {
         return Found(coins, unconfirmed, onBtc, usedBtc, usedSha, scanned)
     }
 
-    private fun inputs(coins: List<Coin>) =
-        coins.map { TxBuilder.Input(it.txid, it.vout, it.value, it.key.node.key, it.key.pubkey, 0xfffffffdL, it.key.type) }
+    /** The inputs, each key derived again from [master] and checked against the one the scan found the coin with. */
+    private fun inputs(master: Bip32Priv.ExtendedPrivKey, coins: List<Coin>) = coins.map { c ->
+        val priv = Bip32Priv.derivePath(master, c.key.path)
+        require(priv.publicKey().contentEquals(c.key.pubkey)) { "A coin's key does not match. Nothing was signed." }
+        TxBuilder.Input(c.txid, c.vout, c.value, priv.key, c.key.pubkey, 0xfffffffdL, c.key.type)
+    }
 
-    /** The sweep: every coin to [toScript] in one transaction, signed for SHA-256 (no unified sighash), replaceable. */
-    fun build(coins: List<Coin>, toScript: ByteArray, fee: Long): TxBuilder.Signed {
+    /** Throwaway-key inputs of the same shape, to size the fee without any private key. */
+    private fun probeInputs(coins: List<Coin>): List<TxBuilder.Input> {
+        val dummy = ByteArray(32).also { it[31] = 1 }
+        val pub = Ec.publicKey(dummy)
+        return coins.map { TxBuilder.Input(it.txid, it.vout, it.value, dummy, pub, 0xfffffffdL, it.key.type) }
+    }
+
+    /**
+     * The sweep: every coin to [toScript] in one transaction, signed for SHA-256 (no unified sighash), replaceable
+     * (sequence 0xfffffffd), the fee taken from the amount. The keys come from [master], derived only now.
+     */
+    fun build(master: Bip32Priv.ExtendedPrivKey, coins: List<Coin>, toScript: ByteArray, fee: Long): TxBuilder.Signed {
         require(coins.isNotEmpty()) { "Nothing to move." }
         val amount = coins.sumOf { it.value } - fee
         require(amount > 546) { "The coins (${coins.sumOf { it.value }} sats) do not cover the fee ($fee sats)." }
-        return TxBuilder.build(inputs(coins), listOf(TxBuilder.Output(toScript, amount)), unified = false)
+        return TxBuilder.build(inputs(master, coins), listOf(TxBuilder.Output(toScript, amount)), unified = false)
     }
 
-    /** The fee for sweeping [coins] at [rate] sat/vB, from a real signature of the same shape. */
+    /** The fee for sweeping [coins] at [rate] sat/vB, from a signature of the same shape (a throwaway key). */
     fun fee(coins: List<Coin>, toScript: ByteArray, rate: Double): Long {
-        val probe = TxBuilder.build(inputs(coins), listOf(TxBuilder.Output(toScript, coins.sumOf { it.value })), unified = false)
+        val probe = TxBuilder.build(probeInputs(coins), listOf(TxBuilder.Output(toScript, coins.sumOf { it.value })), unified = false)
         return ceil(probe.vbytes * rate.coerceIn(0.1, 1000.0)).toLong()
     }
 }

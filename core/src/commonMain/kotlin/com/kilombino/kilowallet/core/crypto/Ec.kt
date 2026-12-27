@@ -87,6 +87,8 @@ object Ec {
     /** True when [der] (no sighash byte) is a valid signature of [hash] by the 33-byte [pubkey]. */
     fun verifyDer(pubkey: ByteArray, hash: ByteArray, der: ByteArray): Boolean = runCatching {
         if (hash.size != 32) return false
+        // Strict DER first (BIP-66, Psbt.der): a lax or malformed encoding is refused, not read.
+        Psbt.der(der)
         val compact = Secp256k1.der2compact(der)
         // libsecp256k1 only accepts low-S; a high-S signature is normalised first, as the
         // Android app's own verifier takes either.

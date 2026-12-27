@@ -58,7 +58,7 @@ class LnOtherChainTest {
         assertEquals(2, found.usedOnSha)
         val to = Address.decodeToScriptPubKey("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
         val fee = LnOtherChain.fee(found.coins, to, 2.0)
-        val tx = TxParse.parse(LnOtherChain.build(found.coins, to, fee).rawHex)
+        val tx = TxParse.parse(LnOtherChain.build(m, found.coins, to, fee).rawHex)
         assertEquals(80_000 - fee, tx.outputs.single().value)
         assertTrue(tx.inputs.all { it.sequence == 0xfffffffdL })
     }
