@@ -136,8 +136,9 @@ fun PoolsScreen(model: WalletModel, state: UiState, platform: AppPlatform, embed
 
         val mine = ui.rounds
         // A round freed by hand (FREE MY COIN) is over for the user: HISTORY, though it is still watched (1.7.3).
-        val going = mine.filter { it.phase in active && !it.inHistory }
-        val finished = mine.filter { it.phase !in active || it.inHistory }.sortedByDescending { maxOf(it.endedAt, it.sentAt) }
+        // 1.8.1: a held round whose coin was spent (seen in the mempool is enough) leaves the tab at once (spendSeen).
+        val going = mine.filter { it.phase in active && !it.inHistory && !it.spendSeen }
+        val finished = mine.filter { (it.phase !in active || it.inHistory) && !it.spendSeen }.sortedByDescending { maxOf(it.endedAt, it.sentAt) }
         // POOLS · IN PROGRESS (n) · HISTORY, as Android 1.4.0; a round waiting on you opens IN PROGRESS.
         var tab by remember { mutableStateOf(when {
             platform.demoScreen?.startsWith("pool-history") == true -> 2
