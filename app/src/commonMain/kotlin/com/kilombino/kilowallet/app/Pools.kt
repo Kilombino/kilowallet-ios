@@ -343,10 +343,7 @@ class PoolsModel(
     }
 
     /** Scripts every seat still counts on (equal outputs and change), so no payment hands them out. */
-    fun reservedScripts(): Set<List<Byte>> = sessions.values.map { it.state }.filter { st ->
-        val ended = st.phase == PoolSession.Phase.ABORTED || st.phase == PoolSession.Phase.REJECTED
-        !(ended && !st.postedOutput)
-    }.flatMap { st -> st.mixScripts + listOfNotNull(st.seat.changeScript) }.map { it.toList() }.toSet()
+    fun reservedScripts(): Set<List<Byte>> = sessions.values.map { it.state }.filter { it.keepsMixScripts }.flatMap { st -> st.mixScripts + listOfNotNull(st.seat.changeScript) }.map { it.toList() }.toSet()
 
     /** The pool type of a coin of this wallet: its Taproot account's, or native SegWit. */
     private fun typeOf(u: SpendableUtxo): PoolType = if (u.type == ScriptType.P2TR) PoolType.P2TR else PoolType.P2WPKH
