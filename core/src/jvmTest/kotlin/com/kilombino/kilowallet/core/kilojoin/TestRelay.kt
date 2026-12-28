@@ -53,7 +53,10 @@ class TestRelay : WebSocketFactory {
     fun forget(pred: (NostrEvent) -> Boolean): Int { val l = stored.filter(pred); stored.removeAll(l.toSet()); return l.size }
 
     /** Closes every client connection (as a network drop would): the clients reconnect and replay. */
-    fun dropConnections() { conns.toList().forEach { it.drop() } }
+    fun dropConnections() {
+        // The list's own iterator is a snapshot: toList() could read a size and then an index a closing client already left.
+        for (c in conns) c.drop()
+    }
 
     fun close() = dropConnections()
 

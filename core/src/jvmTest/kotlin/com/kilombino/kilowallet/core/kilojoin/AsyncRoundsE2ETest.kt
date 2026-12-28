@@ -173,7 +173,8 @@ class AsyncRoundsE2ETest {
     @Suppress("UNCHECKED_CAST")
     @AfterTest fun tearDown() {
         wallets.forEach { runCatching { it.session.dispose() } }
-        relay.close()
+        // Whatever happens closing the relay, the globals below are put back (else later tests see the test network).
+        runCatching { relay.close() }
         Protocol.NETWORK = saved["net"] as String; NostrEvent.clock = saved["clock"] as () -> Long
         PoolSession.handInDelaySeconds = saved["delay"] as () -> Long
         PoolSession.TICK_SECONDS = 15; PoolSession.RESEND_SECONDS = 30; PoolSession.OUTPUT_ACK_WAIT = 20
