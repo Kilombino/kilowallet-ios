@@ -56,6 +56,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used only to scan QR codes of Bitcoin addresses and public keys.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Kilowallet connects to your own node on your home network when you give it an address there (192.168.x.x, umbrel.local).</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks your recovery words to sign a payment or to show them.</string>
 	<key>UIApplicationSceneManifest</key>

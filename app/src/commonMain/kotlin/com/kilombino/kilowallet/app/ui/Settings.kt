@@ -184,6 +184,7 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                         "Slower; if Tor doesn't start, nothing is sent without it. Needs iOS 17 or later.") {
                     Switch(checked = viaTor, enabled = Tor.available, onCheckedChange = { viaTor = it; model.setElectrumThroughTor(it) })
                 }
+                if (Tor.available) Explain("A server on your home network (192.168.x.x, umbrel.local…) always connects directly: Tor can't reach it, and it doesn't need it.")
                 if (Tor.available) Explain("Lightning's lookups at mempool.kilombino.com follow this switch too: on, they start Tor and go through it.")
                 Text("Pinned certificate (SHA-256):", style = MaterialTheme.typography.bodySmall, color = TextSoft)
                 Text(state.pinned?.let { chunked(it) } ?: "none yet — trusted on first connection",

@@ -62,13 +62,14 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
     }
 
     /**
-     * Electrum through Tor as Android's ElectrumClient: a .onion always, every server with
-     * "Connect to the server through Tor". Tor is started if needed and waited for; if it doesn't
-     * come up, nothing is sent without it.
+     * Electrum through Tor as Android's ElectrumClient: a .onion always, every other server with
+     * "Connect to the server through Tor" except one on the home network (umbrel.local,
+     * 192.168.x.x…: Tor can't reach it, so it goes directly). Tor is started if needed and waited
+     * for; if it doesn't come up, nothing is sent without it.
      */
     private fun electrumSocks(host: String): Int {
         val onion = isOnionHost(host)
-        if (!onion && !Tor.electrum) return 0
+        if (!com.kilombino.kilowallet.core.chain.electrumViaTor(host, Tor.electrum)) return 0
         val notRunning = if (onion) "$host is a .onion: it needs Tor, and Tor is not running on this phone (or did not start)."
             else "Connecting through Tor is on, but Tor is not running on this phone (or did not start): nothing was sent without it."
         return runBlocking { Tor.startAndWait(90_000) } ?: throw ElectrumException(notRunning)

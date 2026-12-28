@@ -2,7 +2,6 @@ package com.kilombino.kilowallet.app
 
 import com.kilombino.kilowallet.core.chain.ElectrumClient
 import com.kilombino.kilowallet.core.chain.NodeEndpoint
-import com.kilombino.kilowallet.core.chain.isOnionHost
 import com.kilombino.kilowallet.core.tor.Tor
 import com.kilombino.kilowallet.core.wallet.AddressRow
 import com.kilombino.kilowallet.core.wallet.formatSats
@@ -87,7 +86,7 @@ object BalanceWatch {
         if (!enabled(p)) return emptyList()
         val host = p.get("server.host"); val port = p.get("server.port")?.toIntOrNull()
         val endpoint = if (host != null && port != null) NodeEndpoint(host, port, true) else NodeEndpoint.DEFAULT
-        if (isOnionHost(endpoint.host) || Tor.electrum) return emptyList()
+        if (com.kilombino.kilowallet.core.chain.electrumViaTor(endpoint.host, Tor.electrum)) return emptyList()
         val out = ArrayList<String>()
         val client = ElectrumClient(endpoint, p.get("pin.${endpoint.host}:${endpoint.port}"), platform.transports)
         try {

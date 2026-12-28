@@ -932,7 +932,7 @@ class WalletModel(private val platform: AppPlatform) {
     /** What the screen says about when the alerts run on this iPhone. */
     fun alertsWhen(): String {
         val s = _state.value
-        val viaTor = com.kilombino.kilowallet.core.tor.Tor.electrum || com.kilombino.kilowallet.core.chain.isOnionHost(s.endpoint.host)
+        val viaTor = com.kilombino.kilowallet.core.chain.electrumViaTor(s.endpoint.host, com.kilombino.kilowallet.core.tor.Tor.electrum)
         return "iOS decides when these run, not the app: with the app closed iOS lets it look now and then, never at once " +
             "(often every 15–30 minutes or more; less in Low Power Mode or when the app is seldom opened). While the app is " +
             "open they are looked at every minute. Each one is a notification on this iPhone: nothing is registered anywhere." +

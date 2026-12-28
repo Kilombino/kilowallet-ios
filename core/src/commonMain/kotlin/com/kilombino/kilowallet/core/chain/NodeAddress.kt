@@ -33,7 +33,7 @@ object NodeAddress {
     class BadAddress(message: String) : IllegalArgumentException(message)
 
     /** Electrum servers' usual ports: Fulcrum/Electrs 50001 plain and 50002 SSL, testnets, Kilombino's 17717. */
-    val ELECTRUM_PORTS = setOf(50001, 50002, 50011, 50012, 51001, 51002, 60001, 60002, 40001, 40002, 17717)
+    val ELECTRUM_PORTS = setOf(50001, 50002, 50011, 50012, 51001, 51002, 60001, 60002, 40001, 40002, 17717, 50201, 50601)
     /** Bitcoin Core / Knots RPC ports: mainnet, testnet3, testnet4, signet, regtest. */
     val RPC_PORTS = setOf(8332, 18332, 48332, 38332, 18443)
 
@@ -161,16 +161,24 @@ object NodeAddress {
                 "The .onion was reached, but nothing answers on port ${p.port}. The port is probably wrong: Fulcrum usually 50001, the node's RPC 8332. Copy the whole address again."
             p.isOnion && (m.contains("timed out") || m.contains("timeout") || m.contains("ttl expired") || m.contains("host unreachable") || m.contains("general failure")) ->
                 "The .onion did not answer. Check it is copied whole and that the node is on; a .onion can take a minute the first time. If Orbot or a VPN is on, try with it off: Tor inside Tor often fails."
-            m.contains("unknownhost") || m.contains("unable to resolve") || m.contains("no address associated") || m.contains("nodename nor servname") ->
+            unresolved(m) && p.host.trimEnd('.').endsWith(".local") ->
+                "If a .local name doesn't resolve, use the node's IP address (e.g. 192.168.1.20) instead. The phone must be on the same Wi-Fi as the node."
+            unresolved(m) ->
                 "The name ${p.host} doesn't exist from this phone. A .local name only works at home on the same Wi-Fi; from outside use the .onion address."
             m.contains("refused") ->
                 "${p.host} answers, but nothing listens on port ${p.port}. Check the port (Fulcrum: 50002 with SSL, 50001 plain; the node's RPC: 8332)."
             m.contains("could not establish tls") || m.contains("handshake") || m.contains("ssl") ->
                 "$where does not speak SSL. If it is Fulcrum's plain port (50001), it only works at home or through a .onion; from elsewhere use its SSL port (usually 50002)."
+            isLocalHost(p.host) && (m.contains("timed out") || m.contains("timeout") || m.contains("unreachable") || m.contains("no route")) ->
+                "$where did not answer in time. Is the node on, and is this phone on the same Wi-Fi? Kilowallet needs Local Network access for it (Settings › Privacy & Security › Local Network). If a VPN is on, turn it off: it can block the way to your home network."
             m.contains("timed out") || m.contains("timeout") || m.contains("unreachable") ->
                 "$where did not answer in time. Is the node on, and is this phone on the same network (a .local or 192.168… address only works at home)?"
             raw.isNullOrBlank() -> "$where did not answer."
             else -> "$where: $raw"
         }
     }
+
+    private fun unresolved(m: String) = m.contains("unknownhost") || m.contains("unable to resolve") || m.contains("could not resolve") ||
+        m.contains("no address associated") || m.contains("nodename nor servname") || m.contains("name or service not known") ||
+        m.contains("temporary failure in name resolution") || m.contains("nosuchrecord") || m.contains("-65554")
 }

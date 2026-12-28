@@ -42,6 +42,39 @@ class CertificateChangedException(val endpoint: String, val fingerprint: String)
 /** A Tor onion service address (Android's ElectrumClient.isOnion). */
 fun isOnionHost(host: String): Boolean = host.trim().lowercase().trimEnd('.').endsWith(".onion")
 
+/**
+ * A host on the user's own network (Android's ElectrumClient.isLocal, 1.8.4): localhost, a one-word
+ * name, *.local (mDNS), *.lan, *.home.arpa, a private or link-local IPv4 (10/8, 127/8, 172.16/12,
+ * 192.168/16, 169.254/16) or IPv6 (::1, fc00::/7, fe80::/10). Always reached directly, even with
+ * "Connect to the server through Tor" on: Tor can't reach a home network. 100.64/10 is not local here.
+ */
+fun isLocalHost(host: String): Boolean {
+    val h = host.trim().lowercase().trimEnd('.').removePrefix("[").removeSuffix("]").substringBefore('%')
+    if (h.isEmpty() || isOnionHost(h)) return false
+    if (h == "localhost" || h.endsWith(".localhost")) return true
+    if (h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa")) return true
+    if (':' in h) {
+        if (h == "::1") return true
+        if (h.startsWith("::ffff:") && '.' in h) return isLocalHost(h.removePrefix("::ffff:"))
+        val first = h.substringBefore(':')
+        if (first.length != 4 || first.any { it !in '0'..'9' && it !in 'a'..'f' }) return false
+        val v = first.toInt(16)
+        return v and 0xfe00 == 0xfc00 || v and 0xffc0 == 0xfe80
+    }
+    val parts = h.split('.')
+    if (parts.size == 4 && parts.all { p -> p.isNotEmpty() && p.length <= 3 && p.all { it in '0'..'9' } }) {
+        val o = parts.map { it.toInt() }
+        if (o.any { it > 255 }) return false
+        val a = o[0]; val b = o[1]
+        return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+    }
+    // A one-word name (the router's DNS for the home network: "umbrel", "start9").
+    return '.' !in h && h.any { it.isLetter() }
+}
+
+/** Whether an Electrum connection to [host] goes through Tor: a .onion always; any other with [throughTor], unless it is [isLocalHost]. */
+fun electrumViaTor(host: String, throughTor: Boolean): Boolean = isOnionHost(host) || (throughTor && !isLocalHost(host))
+
 class ElectrumClient(
     val endpoint: NodeEndpoint,
     private val pinnedFingerprint: String?,
@@ -120,15 +153,8 @@ class ElectrumClient(
     /** A Tor onion service: reached through the app's Tor only. */
     private fun isOnion(host: String): Boolean = isOnionHost(host)
 
-    /** A private-network address (192.168.x.x, 10.x, 172.16–31.x, localhost, *.local, fd00::/8). */
-    private fun isLocal(host: String): Boolean {
-        val h = host.lowercase().trim('[', ']')
-        if (h == "localhost" || h.endsWith(".local") || h.startsWith("127.")) return true
-        if (h.startsWith("10.") || h.startsWith("192.168.")) return true
-        if (h.startsWith("172.")) h.split('.').getOrNull(1)?.toIntOrNull()?.let { if (it in 16..31) return true }
-        if (h.startsWith("fd") || h.startsWith("fe80:")) return true
-        return false
-    }
+    /** A host on the user's own network ([isLocalHost]). */
+    private fun isLocal(host: String): Boolean = isLocalHost(host)
 
     private fun params(vararg p: Any): JsonArray = JsonArray(p.map {
         when (it) {
