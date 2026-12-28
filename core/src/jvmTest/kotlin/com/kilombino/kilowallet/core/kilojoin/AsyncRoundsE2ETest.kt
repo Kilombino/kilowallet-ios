@@ -295,6 +295,34 @@ class AsyncRoundsE2ETest {
         assertEquals(0, chain.broadcasts.size)
     }
 
+    /**
+     * The gap 1.8.3 left (Android 1.8.4): every output reached the creator and the round went on to SIGNING, but no
+     * acknowledgment came back before the round ended unsigned. The addresses were handed in all the same (the
+     * creator saw them): they stay reserved, never handed out again as receive addresses.
+     */
+    @Test fun anOutputHandedInButNeverAcknowledgedStaysReservedAfterAnAbort() {
+        PoolSession.OUTPUT_ACK_WAIT = 60
+        val (a, b, c) = threeInAPool()
+        relay.hold = { ev -> outputAck(a, ev) }
+        b.requestClose()
+        waitFor("voting") { listOf(a, b, c).all { it.st.phase == Phase.VOTING } }
+        c.vote(true)
+        a.vote(true)
+        allSigning(a, b, c)
+        waitFor("both acknowledgments held") { relay.published.count { outputAck(a, it) } >= 2 }
+        listOf(b, c).forEach { assertTrue(it.st.outputSent && it.st.handedIn.isEmpty() && !it.st.postedOutput, "${it.name}: handed in, not acknowledged") }
+
+        // Nobody signs and the acknowledgments never arrive: past the signing time the round ends.
+        advance(a.st.phaseDeadline - now() + 180, stepMax = 3000)
+        waitFor("ended unsigned", 90) { listOf(b, c).all { it.st.phase == Phase.ABORTED } }
+        listOf(b, c).forEach {
+            assertTrue(!it.st.postedOutput, "${it.name}: never acknowledged")
+            assertTrue(it.st.keepsMixScripts, "${it.name}'s address stays reserved")
+            assertTrue(PoolSession.State.parse(it.st.toJson()).keepsMixScripts, "${it.name}: and after a restart")
+        }
+        assertEquals(0, chain.broadcasts.size)
+    }
+
     @Test fun lostAcknowledgments() {
         val (a, b, c) = threeInAPool()
         val lostAck = AtomicBoolean(false)

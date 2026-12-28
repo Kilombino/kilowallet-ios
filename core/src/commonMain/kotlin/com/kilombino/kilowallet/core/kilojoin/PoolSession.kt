@@ -190,6 +190,12 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         var releaseTxid: String? = null,
         /** v6, held: confirmations of a spend of one of the round's coins other than the round (0 in the mempool), -1 none seen. */
         var conflictConfs: Int = -1,
+        /**
+         * One of our outputs has gone out to the creator (handed in), acknowledged or not (Android 1.8.4). Never
+         * cleared: an address the creator may have seen is never handed out again, even when the round then ends
+         * before the acknowledgment came ([keepsMixScripts]).
+         */
+        var outputSent: Boolean = false,
     ) {
         val poolId: String get() = terms.id
         /** What this seat is kept under on the phone: the pool's id, or with [seatId] for another seat in it. */
@@ -202,9 +208,9 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         val inHistory: Boolean get() = done || freedAt > 0
         /**
          * Our mixed addresses are still counted on (never handed out for anything else): a pool not ended, or one
-         * that ended after our outputs were handed in and acknowledged, since the creator has seen them.
+         * that ended after our outputs were handed in (acknowledged or not: [outputSent]), since the creator may have seen them.
          */
-        val keepsMixScripts: Boolean get() = !((phase == Phase.ABORTED || phase == Phase.REJECTED) && !postedOutput)
+        val keepsMixScripts: Boolean get() = !((phase == Phase.ABORTED || phase == Phase.REJECTED) && !postedOutput && !outputSent)
         /** Wants the user's attention now (voting, closing, signing in its window); not a round only holding signed coins after its time, nor a freed one. */
         fun busy(now: Long): Boolean = phase in setOf(Phase.VOTING, Phase.CLOSING, Phase.SIGNING) && !inHistory && !holdOver(now)
         /** Every one of our inputs is signed. */
@@ -258,7 +264,8 @@ class PoolSession(private val env: Env, private val s: State, private val socket
             "state_n" to stateN, "signed_at" to signedAt)), "confs" to confs,
             *(if (freedAt > 0) arrayOf<Pair<String, Any?>>("freed_at" to freedAt) else emptyArray()),
             *(if (releaseTxid != null) arrayOf<Pair<String, Any?>>("release_txid" to releaseTxid) else emptyArray()),
-            *(if (conflictConfs >= 0) arrayOf<Pair<String, Any?>>("conflict_confs" to conflictConfs) else emptyArray()))
+            *(if (conflictConfs >= 0) arrayOf<Pair<String, Any?>>("conflict_confs" to conflictConfs) else emptyArray()),
+            *(if (outputSent) arrayOf<Pair<String, Any?>>("output_sent" to true) else emptyArray()))
 
         companion object {
             private fun JsonObject.s(k: String): String? = optStr(k).ifEmpty { null }
@@ -301,6 +308,8 @@ class PoolSession(private val env: Env, private val s: State, private val socket
                     revotes = o.optInt("revotes"), lastMsgs = o.map("last_msgs"), stateN = o.optInt("state_n"),
                     signedAt = o.optLong("signed_at"), confs = o.optInt("confs"), freedAt = o.optLong("freed_at"),
                     releaseTxid = o.s("release_txid"), conflictConfs = o.optInt("conflict_confs", -1),
+                    // Not kept before 1.8.4: those rounds count on posted_output alone, as before.
+                    outputSent = o.optBool("output_sent"),
                 )
             }
         }
@@ -1105,6 +1114,7 @@ class PoolSession(private val env: Env, private val s: State, private val socket
                 lock.withLock {
                     outputScheduled -= i
                     if (s.phase == Phase.CLOSING && !s.postedOutput && i !in s.handedIn) {
+                        s.outputSent = true; save()
                         val ok = if (terms.v3) handInOutput(i) else channel(J.obj("type" to "output", "script" to s.mixScript.toHex()))
                         if (ok) {
                             s.handedIn += i
@@ -1675,6 +1685,8 @@ class PoolSession(private val env: Env, private val s: State, private val socket
             seq = s.closeSeq
             val sig = s.outSigs.getOrNull(i); val round = s.roundId; val prefix = s.blindPrefixes.getOrNull(i)
             if (sig == null || round == null || prefix == null) { outputScheduled -= i; return }
+            // Out to the creator from now on: reserved for good, whatever becomes of the round or the acknowledgment.
+            if (!s.outputSent) { s.outputSent = true; save() }
             listOf(round, s.mixScripts[i].toHex(), prefix, sig)
         }
         val ok = handInOutputV6(job[0], job[1], job[2], job[3])
