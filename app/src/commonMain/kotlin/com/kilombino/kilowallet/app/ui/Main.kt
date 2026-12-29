@@ -155,6 +155,7 @@ fun SimpleHome(model: WalletModel, state: UiState) {
     val hot = state.kind == WalletKind.HOT
     TabColumn {
         BalanceCard(model, state)
+        if (state.unreachable != null && !state.refreshing && state.scan is ScanPhase.Done) ServerNotAnswering(state, model.useRpc(), model.utcOffsetSeconds())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton("RECEIVE", Modifier.weight(1f)) { model.go(Screen.Receive) }
             if (hot) PrimaryButton("SEND", Modifier.weight(1f), enabled = state.scan is ScanPhase.Done && state.total > 0) { model.go(Screen.Send) }

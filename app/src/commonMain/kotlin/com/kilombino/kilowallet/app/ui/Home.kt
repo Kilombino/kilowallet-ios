@@ -168,10 +168,13 @@ private fun ScanStatus(model: WalletModel, state: UiState) {
                 }
             }
             ScanPhase.Done -> Column {
+                // A look that got no answer leaves the figures as they were: said, not a green complete over them.
+                val off = state.unreachable != null
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PulseDot(Good); Spacer(Modifier.width(10.dp))
-                    Text("scan complete", style = MaterialTheme.typography.bodyMedium, color = Good)
+                    PulseDot(if (off) Warn else Good); Spacer(Modifier.width(10.dp))
+                    Text(if (off) "last known · not checked yet" else "scan complete", style = MaterialTheme.typography.bodyMedium, color = if (off) Warn else Good)
                 }
+                if (off && !state.refreshing) { Spacer(Modifier.height(4.dp)); ServerNotAnswering(state, model.useRpc(), model.utcOffsetSeconds(), detail = true) }
                 if (state.refreshing) Text("refreshing…", style = MaterialTheme.typography.bodySmall, color = Purple)
                 Spacer(Modifier.height(6.dp))
                 Text("server: ${state.endpoint}" + (state.serverVersion?.let { " · $it" } ?: ""),
@@ -203,7 +206,7 @@ internal fun BalanceCard(model: WalletModel, state: UiState) {
                 Text(if (state.nextRefreshAt <= 0L) "↻ by hand" else if (left >= 60) "↻ ${left / 60}:${(left % 60).toString().padStart(2, '0')}" else "↻ ${left}s",
                     style = MaterialTheme.typography.bodySmall, color = TextFaint)
                 Spacer(Modifier.width(8.dp))
-                PulseDot(Good, 7)
+                PulseDot(if (state.unreachable != null) Warn else Good, 7)
             }
         }
         // sats (exact, no decimals) or BTC, as the switch under it says (Android 1.7.0).

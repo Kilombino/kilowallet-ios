@@ -102,10 +102,14 @@ class IosPlatform(private val bridge: IosBridge, override val demoScreen: String
         }
     }
 
+    override fun utcOffsetSeconds(): Int = platform.Foundation.NSTimeZone.localTimeZone.secondsFromGMT.toInt()
+
     override fun secretGet(name: String): String? = if (demoScreen != null) prefs.get("secret.$name") else bridge.secretLoad(name)
+    /** Throws when the Keychain doesn't take it: a caller must never go on as if the secret were kept. */
     override fun secretPut(name: String, value: String?) {
         if (demoScreen != null) { prefs.put("secret.$name", value); return }
-        if (value == null) bridge.secretDelete(name) else bridge.secretSave(name, value)
+        if (value == null) { bridge.secretDelete(name); return }
+        bridge.secretSave(name, value)?.let { throw IllegalStateException("The Keychain did not keep a secret: $it") }
     }
 
     /**

@@ -516,7 +516,7 @@ private fun SignReview(model: WalletModel, pools: PoolsModel, st: PoolSession.St
             "this transaction only.", style = MaterialTheme.typography.bodySmall, color = Good)
         else Text("✗ Not signed: ${reasonText(problem)}", style = MaterialTheme.typography.bodySmall, color = Bad)
     }
-    PrimaryButton("Sign with ${platform.unlockName}", Modifier.fillMaxWidth(), enabled = problem == null, color = Warn) { pools.sign(st.key) }
+    PrimaryButton("Sign with ${platform.unlockName}", Modifier.fillMaxWidth(), enabled = problem == null, color = Warn) { pools.sign(st.key, PoolTx.txid(plan)) }
 }
 
 // ---------------------------------------------------------------------- coins

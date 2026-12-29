@@ -464,6 +464,27 @@ class AsyncRoundsE2ETest {
     }
 
     /**
+     * Signing checks what the user looked at (Android 1.8.6): another transaction than the one shown is refused under
+     * the session's lock, nothing signed; past the time to sign, nothing is signed either. The shown one signs.
+     */
+    @Test fun signingIsRefusedForAnotherTransactionOrPastItsTime() {
+        val (a, b, c) = threeInAPool()
+        b.requestClose(); waitFor("voting") { listOf(a, b, c).all { it.st.phase == Phase.VOTING } }
+        a.vote(true); c.vote(true)
+        allSigning(a, b, c)
+        val shown = PoolTx.txid(a.session.plan()!!)
+        val other = runCatching { runBlocking { a.session.sign(listOf(a.key), "00".repeat(32)) } }.exceptionOrNull()
+        assertTrue(other?.message?.contains("changed since you checked it") == true, "$other")
+        assertFalse(a.st.seat.coin.outpoint in a.st.sigs)
+        runBlocking { b.session.sign(listOf(b.key), shown) }
+        assertTrue(b.st.seat.coin.outpoint in b.st.sigs)
+        advance(c.st.phaseDeadline - now() + 5)
+        val late = runCatching { runBlocking { c.session.sign(listOf(c.key), shown) } }.exceptionOrNull()
+        assertTrue(late?.message?.contains("time to sign is over") == true, "$late")
+        assertFalse(c.st.seat.coin.outpoint in c.st.sigs)
+    }
+
+    /**
      * C signs but its signature never reaches anyone (lost), and it goes offline. The window passes: A and B,
      * having signed, wait reserved. C comes back hours later and sends it again: the round goes out.
      */

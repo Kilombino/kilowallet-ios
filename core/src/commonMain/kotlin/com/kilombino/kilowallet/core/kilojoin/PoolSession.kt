@@ -1182,12 +1182,18 @@ class PoolSession(private val env: Env, private val s: State, private val socket
         env.event(Event.SignNeeded(s.poolId, plan.coins.size))
     }
 
-    /** The user checked and approved: sign each of our inputs, [privateKeys] in the order of [State.coinPaths]. */
-    suspend fun sign(privateKeys: List<ByteArray>): Unit = lock.withLock {
+    /**
+     * The user checked and approved: sign each of our inputs, [privateKeys] in the order of [State.coinPaths].
+     * [shownTxid]: the transaction the user looked at; checked here, under the lock, against the one being
+     * signed (a change in between is refused, never signed). Too late (past the time to sign) is refused too.
+     */
+    suspend fun sign(privateKeys: List<ByteArray>, shownTxid: String? = null): Unit = lock.withLock {
         check(s.phase == Phase.SIGNING) { "nothing to sign right now" }
         require(privateKeys.size == s.seat.coins.size) { "one key per coin is needed" }
+        check(s.phaseDeadline <= 0 || env.now() <= s.phaseDeadline) { "the time to sign is over: nothing was signed" }
         val plan = buildPlan() ?: error("the transaction is not complete")
         checkPlan(plan)?.let { error(it) }
+        if (shownTxid != null) check(PoolTx.txid(plan) == shownTxid) { "the transaction changed since you checked it: nothing was signed" }
         if (terms.v6) {
             // Kept before anything goes out: from here on our coins are reserved until the round resolves.
             s.seat.coins.forEachIndexed { i, c ->

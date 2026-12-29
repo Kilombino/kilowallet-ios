@@ -258,6 +258,8 @@ private fun LnPaySheet(r: RobloWallet.Request.PayInvoice, model: WalletModel, pl
     var busy by remember(r) { mutableStateOf(false) }
     var byHand by remember(r) { mutableStateOf(!model.isDemo && !model.lightning.available) }
     var copied by remember(r) { mutableStateOf(false) }
+    // Already being paid from here, not locked yet: no second payment, no paying by hand either.
+    var pending by remember(r) { mutableStateOf<String?>(null) }
     LaunchedEffect(r) {
         if (model.isDemo) {
             // Screenshots: a made-up escrow of 120,000 sats (nothing is decoded or paid).
@@ -277,7 +279,8 @@ private fun LnPaySheet(r: RobloWallet.Request.PayInvoice, model: WalletModel, pl
                 "(up to ${it.cltv} blocks).", style = MaterialTheme.typography.bodySmall, color = TextSoft)
         }
         if (starting) Text("Starting your Lightning node…", color = TextSoft, style = MaterialTheme.typography.bodySmall)
-        if (busy) Text("Sending the payment…", color = TextSoft, style = MaterialTheme.typography.bodySmall)
+        if (busy && pending == null) Text("Sending the payment…", color = TextSoft, style = MaterialTheme.typography.bodySmall)
+        pending?.let { Text(it, color = Warn, style = MaterialTheme.typography.bodySmall) }
         error?.let { Text(it, color = Bad, style = MaterialTheme.typography.bodySmall) }
         // By hand, from any other Lightning wallet: the bond and the escrow alike.
         if (byHand) {
@@ -298,11 +301,11 @@ private fun LnPaySheet(r: RobloWallet.Request.PayInvoice, model: WalletModel, pl
                 }
                 SecondaryButton("OPEN IN A WALLET", Modifier.weight(1f), color = RobloAccent) { roblo.openExternal("lightning:" + r.bolt11) }
             }
-        } else if (!busy) {
+        } else if (!busy && pending == null) {
             LinkText("Pay it from another Lightning wallet instead", color = RobloAccent) { byHand = true }
         }
     }, buttons = {
-        if (!busy) LinkText(if (byHand) "CLOSE" else "CANCEL", color = TextSoft) { RobloWallet.finish(r, false, "cancelled") }
+        if (!busy || pending != null) LinkText(if (byHand || pending != null) "CLOSE" else "CANCEL", color = TextSoft) { RobloWallet.finish(r, false, "cancelled") }
         if (info != null && error == null && !busy && !byHand) LinkText("LOCK", color = RobloAccent) {
             platform.seeds.load("Lock · " + orderText(r.orderRef)) { secret, e ->
                 if (secret == null) { error = e ?: "Not unlocked."; return@load }
@@ -310,8 +313,10 @@ private fun LnPaySheet(r: RobloWallet.Request.PayInvoice, model: WalletModel, pl
                 val ln = model.robloLn
                 if (ln == null) { busy = false; error = "This Kilowallet has no Lightning node."; return@load }
                 ln.pay(r.bolt11, r.orderRef,
-                    onLocked = { sheetScope.launch { RobloWallet.finish(r, true, "locked") } },
-                    onFailed = { why -> sheetScope.launch { if (RobloWallet.request.value === r) { busy = false; error = why; byHand = true } } })
+                    // Only for the request still on screen: a sheet closed meanwhile has had its answer.
+                    onLocked = { sheetScope.launch { if (RobloWallet.request.value === r) RobloWallet.finish(r, true, "locked") } },
+                    onFailed = { why -> sheetScope.launch { if (RobloWallet.request.value === r) { busy = false; pending = null; error = why; byHand = true } } },
+                    onPending = { why -> sheetScope.launch { if (RobloWallet.request.value === r) pending = why } })
             }
         }
     })

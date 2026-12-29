@@ -163,7 +163,8 @@ class PoolsModel(
         val zpub = loadedFor ?: return
         prefs.put(kSessions(zpub), JsonArray(sessions.values.map { it.state.toJson() }).toString())
         // Kilojoin v6: a pool this phone runs acknowledges votes and outputs only once they are kept: on disk first.
-        if (sessions.values.any { it.state.creator && it.state.terms.v6 && !it.done }) prefs.flush()
+        // So is a v6 member's own signature: once the relay may have it, the coins stay reserved even after a crash.
+        if (sessions.values.any { it.state.terms.v6 && !it.done && (it.state.creator || it.state.signedAt > 0) }) prefs.flush()
         keepPooledScripts(zpub)
     }
 
@@ -453,17 +454,29 @@ class PoolsModel(
     }
 
     /** The private keys of [paths] from the words, each checked against this wallet's public key. */
+    /**
+     * The private keys of [paths] from the words, each checked against this wallet's public key. The seed,
+     * the master and every node are wiped whatever happens; on a failure, so are the keys made so far.
+     */
     private fun keysFor(words: Pair<List<String>, String>, zpub: String, paths: List<String>, pubs: List<ByteArray>): List<ByteArray> {
         val seed = Bip39.toSeed(words.first, words.second)
-        val master = Bip32Priv.fromSeed(seed)
-        seed.fill(0)
+        val keys = ArrayList<ByteArray>(paths.size)
         try {
-            return paths.mapIndexed { i, p ->
-                val node = Bip32Priv.derivePath(master, p)
-                check(node.publicKey().contentEquals(pubs[i])) { "These recovery words do not belong to this wallet. Nothing was signed." }
-                node.keyBytes().also { node.wipe() }
-            }
-        } finally { master.wipe() }
+            val master = Bip32Priv.fromSeed(seed)
+            try {
+                paths.forEachIndexed { i, p ->
+                    val node = Bip32Priv.derivePath(master, p)
+                    try {
+                        check(node.publicKey().contentEquals(pubs[i])) { "These recovery words do not belong to this wallet. Nothing was signed." }
+                        keys += node.keyBytes()
+                    } finally { node.wipe() }
+                }
+                return keys
+            } finally { master.wipe() }
+        } catch (e: Throwable) {
+            keys.forEach { it.fill(0) }
+            throw e
+        } finally { seed.fill(0) }
     }
 
     private fun pathOf(u: SpendableUtxo) = (if (typeOf(u) == PoolType.P2TR) "m/86'" else "m/84'") + "/0'/0'/${u.chainIndex}/${u.index}"
@@ -518,11 +531,12 @@ class PoolsModel(
             // and connection, joining after a random wait so the two don't show up together (Android 1.3.3).
             val seatId = newSeatId(t.id)
             val wait = if (seatId.isEmpty()) 0L else NostrEvent.nowSeconds() + extraSeatDelay()
-            val st = withContext(Dispatchers.Default) {
-                PoolSession.newState(t, false, null, pcs, keys, coins.map(::pathOf), mix, freshChange(zpub, t.script), password?.ifEmpty { null },
-                    seatId = seatId, joinAfter = wait)
-            }
-            keys.forEach { it.fill(0) }
+            val st = try {
+                withContext(Dispatchers.Default) {
+                    PoolSession.newState(t, false, null, pcs, keys, coins.map(::pathOf), mix, freshChange(zpub, t.script), password?.ifEmpty { null },
+                        seatId = seatId, joinAfter = wait)
+                }
+            } finally { keys.forEach { it.fill(0) } }
             add(st, dest, when (dest) { PoolDest.WATCH -> _state.value.watchKey?.take(12) ?: ""; PoolDest.JAM -> "JoinMarket · Apricot"; else -> "" })
         }
     }
@@ -553,13 +567,14 @@ class PoolsModel(
             }
             val pcs = coins.map { poolCoin(zpub, it) }
             val keys = withContext(Dispatchers.Default) { keysFor(words, zpub, coins.map(::pathOf), pcs.map { it.pubkey }) }
-            val st = withContext(Dispatchers.Default) {
-                val np = PoolSession.newPool(amount, rate, maxPeers, hours, minPeers, !password.isNullOrEmpty(), type,
-                    maxInputs, v3 = true, outputs = outputs, payments = payments, async = async)
-                PoolSession.newState(np.terms, true, np.secret, pcs, keys, coins.map(::pathOf), mix, freshChange(zpub, type),
-                    password?.ifEmpty { null }, np.creatorSecret, np.blindPriv)
-            }
-            keys.forEach { it.fill(0) }
+            val st = try {
+                withContext(Dispatchers.Default) {
+                    val np = PoolSession.newPool(amount, rate, maxPeers, hours, minPeers, !password.isNullOrEmpty(), type,
+                        maxInputs, v3 = true, outputs = outputs, payments = payments, async = async)
+                    PoolSession.newState(np.terms, true, np.secret, pcs, keys, coins.map(::pathOf), mix, freshChange(zpub, type),
+                        password?.ifEmpty { null }, np.creatorSecret, np.blindPriv)
+                }
+            } finally { keys.forEach { it.fill(0) } }
             add(st, if (check != null) PoolDest.PAY else dest, when {
                 check != null -> pay!!.recipients.joinToString(",") { it.first }
                 dest == PoolDest.WATCH -> _state.value.watchKey?.take(12) ?: ""
@@ -597,13 +612,16 @@ class PoolsModel(
     private fun extraSeatDelay(): Long = 20L + (com.kilombino.kilowallet.core.platform.secureRandomBytes(1)[0].toInt() and 0xFF) % 71
 
     /** The user looked at what was checked and signs: one unlock for the keys of our coins in the round. */
-    fun sign(key: String) {
+    /** [shownTxid]: the transaction the review showed; signing is refused if the round's is another one by then. */
+    fun sign(key: String, shownTxid: String? = null) {
         val s = sessions[key] ?: return
         val zpub = wallet().zpub ?: return
         run(I18n.tr("Signing your inputs…"), I18n.tr("Unlock to sign your coins in the round")) { words ->
             val st = s.state
             val keys = withContext(Dispatchers.Default) { keysFor(words, zpub, st.coinPaths, st.seat.coins.map { it.pubkey }) }
-            try { s.sign(keys) } finally { keys.forEach { it.fill(0) } }
+            try { s.sign(keys, shownTxid) } finally { keys.forEach { it.fill(0) } }
+            // Our signature may be on the relay now: on disk at once, as a creator's acknowledgments are.
+            if (st.terms.v6) prefs.flush()
         }
     }
 

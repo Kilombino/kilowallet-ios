@@ -1,6 +1,7 @@
 package com.kilombino.kilowallet.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,15 +62,53 @@ private fun FeeGate(rate: Long, ok: Boolean, onToggle: () -> Unit) {
     }
 }
 
-internal fun spliceLine(sp: Lnd.Splice): String = when {
-    sp.dead -> "resize failed: one of its coins was spent elsewhere. The channel keeps working at its old size; a new resize can't start until it closes."
-    else -> {
-        val delta = (if (sp.localDelta >= 0) "+" else "") + formatSats(sp.localDelta)
-        val cap = formatSats(sp.newCapacity)
-        val where = if (sp.state == "confirmed") "${sp.confirmations}/${sp.lockDepth}" else null
-        if (where != null) "resizing $delta sats → $cap sats · $where confirmations · the channel keeps working meanwhile"
-        else if (sp.state == "broadcast") "resizing $delta sats → $cap sats · waiting for its first confirmation · the channel keeps working meanwhile"
-        else "resizing $delta sats → $cap sats · the channel keeps working meanwhile"
+/**
+ * Whether a resize can still be sped up: nothing has confirmed it yet, as the node or the wallet's own
+ * server ([onChain]) sees it. The node (neutrino) never counts a resize's confirmations itself (LND looks
+ * the output up in the backend's UTXO set, which neutrino doesn't have): before it locks the resize in,
+ * it says "broadcast" with 0 confirmations even when the transaction is in a block (Android 1.8.6).
+ */
+internal fun spliceUnconfirmed(sp: Lnd.Splice, onChain: Int?): Boolean =
+    !sp.dead && sp.state == "broadcast" && sp.confirmations == 0 && (onChain ?: 0) == 0
+
+/** A resize in progress, in two short lines: what it does, then how far it is. */
+internal fun spliceLines(sp: Lnd.Splice, onChain: Int?): Pair<String, String> {
+    if (sp.dead) return "Resize failed: one of its coins was spent elsewhere." to
+        "The channel keeps its old size. To resize it again, close it and open a new one."
+    val sign = if (sp.localDelta >= 0) "+" else "−"
+    val head = "Resizing $sign${formatSats(kotlin.math.abs(sp.localDelta))} → ${formatSats(sp.newCapacity)} sats"
+    val confs = maxOf(sp.confirmations, onChain ?: 0)
+    val how = when {
+        sp.weLocked && !sp.peerLocked -> "Confirmed. Waiting for the other node to lock it in (it may wait for more confirmations)."
+        sp.state == Lnd.SPLICE_NEGOTIATING -> "Being agreed with the other node…"
+        sp.state == Lnd.SPLICE_SIGNED -> "Signed, about to go out…"
+        confs == 0 -> "Waiting for its first confirmation. The channel works meanwhile."
+        sp.lockDepth > 0 -> "$confs/${sp.lockDepth} confirmations. The channel works meanwhile."
+        else -> "$confs confirmations. The channel works meanwhile."
+    }
+    return head to how
+}
+
+@Composable
+internal fun SpliceStatus(sp: Lnd.Splice, onChain: Int?) {
+    val (head, how) = spliceLines(sp, onChain)
+    Text(head, style = MaterialTheme.typography.bodySmall, color = if (sp.dead) Bad else Warn)
+    Text(how, style = MaterialTheme.typography.labelSmall, color = TextSoft)
+}
+
+/**
+ * The actions under a channel: they flow onto a second line on a narrow phone (or in a longer language),
+ * each one whole on one line, instead of squeezing the last one into a column of letters.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun CardActions(actions: List<Pair<String, () -> Unit>>) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        actions.forEach { (label, onClick) ->
+            TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp)) {
+                Text(label, color = LnGold, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 

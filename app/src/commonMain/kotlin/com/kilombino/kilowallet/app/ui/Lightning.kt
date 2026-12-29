@@ -258,22 +258,20 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
                      else "Cannot reach it yet; it keeps trying. " + e.lines().first().substringAfter("desc = "),
                     style = MaterialTheme.typography.labelSmall, color = TextFaint)
             }
-            c.splice?.let { sp -> Text(spliceLine(sp), style = MaterialTheme.typography.bodySmall, color = if (sp.dead) Bad else Warn) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (c.splice == null) TextButton(onClick = { resizing = c }, contentPadding = PaddingValues(0.dp)) {
-                    Text("RESIZE", color = LnGold, style = MaterialTheme.typography.labelSmall)
-                }
-                TextButton(onClick = { closing = c }, contentPadding = PaddingValues(0.dp)) {
-                    Text("CLOSE CHANNEL", color = LnGold, style = MaterialTheme.typography.labelSmall)
-                }
+            // The resize's depth as the wallet's own server sees it: the node (neutrino) can't look it up.
+            val onChain = c.splice?.takeIf { !it.dead && it.txid.isNotEmpty() }?.let { sp ->
+                androidx.compose.runtime.produceState<Int?>(null, sp.txid, s.channels) { value = model.chainConfirmations(sp.txid, sp.newVout) }.value
             }
+            c.splice?.let { sp -> SpliceStatus(sp, onChain) }
+            CardActions(buildList {
+                if (c.splice == null) add("RESIZE" to { resizing = c })
+                add("CLOSE CHANNEL" to { closing = c })
+            })
         }
         s.closing.forEach { c ->
             Text(c.peer.take(16) + "…  " + hide(formatSats(c.capacity)) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
             Text(c.note + " · yours " + hide(formatSats(c.limbo)), style = MaterialTheme.typography.bodySmall, color = Warn)
-            if (c.waiting && c.txid.isNotEmpty()) TextButton(onClick = { speeding = c }, contentPadding = PaddingValues(0.dp)) {
-                Text("SPEED UP", color = LnGold, style = MaterialTheme.typography.labelSmall)
-            }
+            if (c.waiting && c.txid.isNotEmpty()) CardActions(listOf("SPEED UP" to { speeding = c }))
         }
     }
 

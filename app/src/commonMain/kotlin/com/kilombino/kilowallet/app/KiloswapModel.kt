@@ -54,26 +54,49 @@ class KiloswapModel(
 
     private fun secretName(id: String) = "kiloswap.$id"
 
+    /**
+     * Swaps saved here whose secrets the Keychain won't give back now (a locked or failing Keychain): kept in
+     * the list on disk exactly as they were, never dropped by a later write, and named on the Lightning tab.
+     */
+    private var unreadableRaw: List<kotlinx.serialization.json.JsonElement> = emptyList()
+    private val _unreadable = MutableStateFlow<List<String>>(emptyList())
+    val unreadable: StateFlow<List<String>> = _unreadable.asStateFlow()
+
     private fun write(list: List<Kiloswap.Swap>) {
-        prefs.put(K_LIST, JsonArray(list.map { it.toJson() }).toString())
+        prefs.put(K_LIST, JsonArray(list.map { it.toJson() } + unreadableRaw).toString())
         _swaps.value = list.sortedByDescending { it.created }
     }
 
+    /** True when the Keychain gives back [s]'s very secrets. */
+    fun secretsKept(s: Kiloswap.Swap): Boolean = runCatching { platform.secretGet(secretName(s.id)) == s.preimage + ":" + s.claimKey }.getOrDefault(false)
+
+    /**
+     * Saves [s]: its secrets in the Keychain first, read back to be sure (it throws when the Keychain
+     * refuses), then the record. A swap is only shown, and only paid, once this has passed: a claim
+     * after a restart needs the preimage and the claim key.
+     */
     fun save(s: Kiloswap.Swap) {
-        if (platform.secretGet(secretName(s.id)) == null) platform.secretPut(secretName(s.id), s.preimage + ":" + s.claimKey)
+        val name = secretName(s.id)
+        if (platform.secretGet(name) == null) platform.secretPut(name, s.preimage + ":" + s.claimKey)
+        check(secretsKept(s)) { "The swap's secrets could not be read back from this device's keystore. Nothing was paid." }
         write(_swaps.value.filter { it.id != s.id } + s)
     }
 
     fun load(): List<Kiloswap.Swap> {
         val raw = prefs.get(K_LIST) ?: return emptyList<Kiloswap.Swap>().also { _swaps.value = it }
+        val bad = ArrayList<kotlinx.serialization.json.JsonElement>(); val badIds = ArrayList<String>()
         val list = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrDefault(JsonArray(emptyList())).mapNotNull { e ->
             runCatching {
                 val o = e.jsonObject
                 val id = o["id"]!!.jsonPrimitive.content
-                val (pre, key) = platform.secretGet(secretName(id))!!.split(':', limit = 2)
+                val secret = platform.secretGet(secretName(id))
+                if (secret == null) { bad += e; badIds += id; return@mapNotNull null }
+                val (pre, key) = secret.split(':', limit = 2)
                 Kiloswap.Swap.fromJson(o, pre, key)
-            }.getOrNull()
+            }.getOrElse { bad += e; null }
         }.sortedByDescending { it.created }
+        unreadableRaw = bad
+        _unreadable.value = badIds
         _swaps.value = list
         return list
     }
@@ -129,13 +152,16 @@ class KiloswapModel(
      * claim reveals the preimage, so the call only returns then (or fails, and the money stays).
      */
     fun pay(s: Kiloswap.Swap) {
+        // The secrets must be in the Keychain, as they are here, before a single sat goes out: without them
+        // a restart could not claim the coins the payment makes Kiloswap lock.
+        check(secretsKept(s)) { "The swap's secrets are not safely saved on this device: not paid." }
         save(s.copy(phase = Kiloswap.Phase.PAID, note = null))
         scope.launch {
             runCatching { Lnd.pay(s.invoice, ln.feeLimit(s.amount), 120) }.onFailure { e ->
                 // Not paid at all (no route, no balance): nothing is locked for us, nothing to claim.
                 val cur = _swaps.value.firstOrNull { it.id == s.id } ?: return@onFailure
                 if (cur.phase == Kiloswap.Phase.PAID && cur.lockupTxid == null)
-                    save(cur.copy(phase = Kiloswap.Phase.FAILED, note = "the payment failed: ${e.message}"))
+                    runCatching { save(cur.copy(phase = Kiloswap.Phase.FAILED, note = "the payment failed: ${e.message}")) }
             }
         }
         follow()
@@ -152,7 +178,8 @@ class KiloswapModel(
             while (isActive && _swaps.value.any { it.open }) {
                 for (s in _swaps.value.filter { it.open }) {
                     val next = runCatching { Kiloswap.step(s, api, wallet) }.getOrElse { s.copy(note = it.message) }
-                    if (next != s) save(next)
+                    // A save that fails keeps the previous record (and its secrets): tried again next round.
+                    if (next != s) runCatching { save(next) }.onFailure { _swaps.value = _swaps.value.map { if (it.id == s.id) next else it } }
                 }
                 delay(20_000)
             }

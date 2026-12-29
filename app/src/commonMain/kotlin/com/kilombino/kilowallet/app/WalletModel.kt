@@ -120,6 +120,13 @@ data class UiState(
     val txs: List<TxConf> = emptyList(),
     val height: Int = 0,
     val serverVersion: String? = null,
+    /** When the wallet's server (or node) last answered a look this run (ms since 1970; 0: not yet). */
+    val answeredAt: Long = 0,
+    /**
+     * Why the last look got no answer (null: it answered). Only the server the user chose is asked: the wallet
+     * never goes to another one by itself, so the screen says plainly that it isn't answering (Android 1.8.6).
+     */
+    val unreachable: String? = null,
     /** The server showed a certificate other than the pinned one: its fingerprint, for the user to check. */
     val certChanged: String? = null,
     val send: SendPhase = SendPhase.Editing,
@@ -797,12 +804,13 @@ class WalletModel(private val platform: AppPlatform) {
                     is ScanEvent.Done -> {
                         pinIfFirst(s.endpoint, ev.fingerprint)
                         if (!sameWallet(s)) return@collect
-                        _state.update { it.copy(scan = ScanPhase.Done, rows = ev.rows, txs = ev.txs, height = ev.height) }
+                        _state.update { it.copy(scan = ScanPhase.Done, rows = ev.rows, txs = ev.txs, height = ev.height,
+                            answeredAt = com.kilombino.kilowallet.app.ui.nowMillis(), unreachable = null) }
                         rememberUsed(s, ev.rows)
                         s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
                         platform.demoScreen?.substringBefore('@')?.takeIf { it == "home" || it == "simple" || it == "immature" }?.let { platform.markReady(it) }
                     }
-                    is ScanEvent.Failed -> _state.update { it.copy(scan = ScanPhase.Error(ev.message)) }
+                    is ScanEvent.Failed -> _state.update { it.copy(scan = ScanPhase.Error(ev.message), unreachable = ev.message) }
                     is ScanEvent.CertificateChanged -> _state.update { it.copy(scan = ScanPhase.Error(ev.message), certChanged = ev.fingerprint) }
                 }
             }
@@ -830,11 +838,13 @@ class WalletModel(private val platform: AppPlatform) {
                         // Filed under the wallet and server it started for (Android 1.2.6): one
                         // removed or replaced meanwhile must not get the other's figures.
                         if (!sameWallet(s)) { _state.update { it.copy(refreshing = false) }; return@collect }
-                        _state.update { it.copy(rows = ev.rows, txs = ev.txs, height = ev.height, refreshing = false, scan = ScanPhase.Done) }
+                        _state.update { it.copy(rows = ev.rows, txs = ev.txs, height = ev.height, refreshing = false, scan = ScanPhase.Done,
+                            answeredAt = com.kilombino.kilowallet.app.ui.nowMillis(), unreachable = null) }
                         rememberUsed(s, ev.rows)
                         s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
                     }
-                    is ScanEvent.Failed -> _state.update { it.copy(refreshing = false, message = ev.message) }
+                    // The figures stay, said to be the last ones the server gave (no more green "scan complete" over them).
+                    is ScanEvent.Failed -> _state.update { it.copy(refreshing = false, unreachable = ev.message) }
                     is ScanEvent.CertificateChanged -> _state.update {
                         it.copy(refreshing = false, scan = ScanPhase.Error(ev.message), certChanged = ev.fingerprint)
                     }
@@ -998,9 +1008,12 @@ class WalletModel(private val platform: AppPlatform) {
     /** Read BTC from the node by RPC (true) or from the Electrum server (false). */
     fun useRpc(): Boolean = prefs.get(K_RPC_ON) == "1" && rpcConns().isNotEmpty()
 
+    /** The device's time zone now (seconds east of UTC), for times shown as the user's clock reads them. */
+    fun utcOffsetSeconds(): Int = platform.utcOffsetSeconds()
+
     fun setRpcConns(list: List<RpcConn>) {
         rpcCache = list
-        platform.secretPut(K_RPC, if (list.isEmpty()) null else RpcConn.listToJson(list))
+        runCatching { platform.secretPut(K_RPC, if (list.isEmpty()) null else RpcConn.listToJson(list)) }.onFailure { e -> _state.update { it.copy(message = e.message) } }
         if (list.isEmpty()) prefs.put(K_RPC_ON, null)
         if (useRpc() && _state.value.zpub != null) { _state.update { it.copy(rows = emptyList(), txs = emptyList()) }; scan() }
     }
@@ -1033,6 +1046,31 @@ class WalletModel(private val platform: AppPlatform) {
     }
     private fun chainPin(s: UiState): String? = if (useRpc() && s.zpub != null) null else s.pinned
 
+    /** Confirmations of channel resizes as the wallet's own server sees them: txid → (when asked, confirmations). */
+    private val chainConfs = HashMap<String, Pair<Long, Int>>()
+
+    /**
+     * How deep [txid]'s output [vout] is on the BTC chain, from the wallet's Electrum server (null: not asked,
+     * or no answer). For a channel resize (Android 1.8.6): the node runs on neutrino, which can't look an
+     * output up, so it reports a confirmed resize as "waiting for its first confirmation" until both nodes
+     * lock it in. Asked at most once a minute per transaction, only of the server the wallet already uses.
+     */
+    suspend fun chainConfirmations(txid: String, vout: Int): Int? {
+        val s = _state.value
+        if (s.remindNode || useRpc()) return null
+        val now = com.kilombino.kilowallet.app.ui.nowMillis()
+        chainConfs[txid]?.let { (at, n) -> if (now - at < 60_000) return n }
+        val n = runCatching {
+            scanner.electrum(s.endpoint, s.pinned) { c ->
+                val out = com.kilombino.kilowallet.core.crypto.TxParse.parse(c.transaction(txid)).outputs.getOrNull(vout)
+                val h = out?.let { o -> c.history(com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(o.scriptPubKey)).firstOrNull { it.txid == txid } }
+                when { h == null -> null; h.height <= 0 -> 0; else -> c.blockHeight() - h.height + 1 }
+            }
+        }.getOrNull()
+        if (n != null) { if (chainConfs.size > 50) chainConfs.clear(); chainConfs[txid] = now to n }
+        return n
+    }
+
     /**
      * What is at an Electrum server [host]:[port] (Android 1.6.6): its software and height, checked to
      * follow BLAKE2b (164-byte headers), or why it failed. A certificate pinned before for it still counts.
@@ -1056,7 +1094,7 @@ class WalletModel(private val platform: AppPlatform) {
     /** "Your node" by RPC: [c] first (others kept after it), reading by RPC on. */
     fun useRpcNode(c: RpcConn) {
         rpcCache = listOf(c) + rpcConns().filter { it.url != c.url }
-        platform.secretPut(K_RPC, RpcConn.listToJson(rpcCache!!))
+        runCatching { platform.secretPut(K_RPC, RpcConn.listToJson(rpcCache!!)) }.onFailure { e -> _state.update { it.copy(message = e.message) } }
         setUseRpc(true)
     }
 
@@ -1068,7 +1106,7 @@ class WalletModel(private val platform: AppPlatform) {
                 else NodeEndpoint(host.trim(), port, !(host.trim() == NodeEndpoint.DEFAULT.host && port == NodeEndpoint.DEFAULT.port))
         prefs.put(K_HOST, if (e.isCustom) e.host else null)
         prefs.put(K_PORT, if (e.isCustom) e.port.toString() else null)
-        _state.update { it.copy(endpoint = e, pinned = prefs.get(pinKey(e)), rows = emptyList(), txs = emptyList()) }
+        _state.update { it.copy(endpoint = e, pinned = prefs.get(pinKey(e)), rows = emptyList(), txs = emptyList(), answeredAt = 0, unreachable = null) }
         if (_state.value.zpub != null) scan()
     }
 

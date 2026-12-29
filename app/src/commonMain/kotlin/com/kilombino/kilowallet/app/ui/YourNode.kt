@@ -111,6 +111,9 @@ fun YourNodePanel(model: WalletModel, state: UiState, platform: AppPlatform) {
             now.isCustom -> "Now: your Electrum server ${now.host}:${now.port}"
             else -> "Now: Kilombino's server ${now.host}:${now.port}, meant for emergencies. One person, one node: put yours here."
         }, style = MaterialTheme.typography.bodySmall, color = if (byRpc || now.isCustom) Good else Warn)
+        // How that server answered the wallet's last look: the Now line alone only says which one is set.
+        ServerStatus.answered(state, model.utcOffsetSeconds())?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (state.unreachable != null) Warn else TextSoft) }
+        if (now.isCustom || byRpc) Explain("The wallet only uses this server, wherever you are: if it can't be reached, it shows the last balance seen and says so. It never switches to another server by itself. Lightning has its own connection.")
         Explain("Paste or scan the address your node shows: Fulcrum's (ssl://… or tcp://…) or the node's RPC (http(s)://…, with " +
             "its user and password). The app works out which one it is. A .onion works too: Kilowallet has its own Tor.")
         Field(address, { address = it; msg = null; ok = false }, "node address (ssl://, tcp://, http(s)://, host:port)")

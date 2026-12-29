@@ -59,6 +59,10 @@ internal fun KiloswapPanel(ks: KiloswapModel, s: LightningModel.Status.Running, 
         // Swaps under way are always shown, folded or not.
         val now = nowMillis() / 1000
         swaps.filter { it.open || now - it.created < 86400 }.forEach { w -> SwapRow(w) }
+        val unreadable by ks.unreadable.collectAsState()
+        if (unreadable.isNotEmpty()) Text("${unreadable.size} saved swap(s) can't be read now: this device's keystore refused their secrets. " +
+            "They are kept as they are; open the app again later. If it lasts, don't reset the app or its data.",
+            style = MaterialTheme.typography.bodySmall, color = Warn)
         if (!open) return@Panel
         LaunchedEffect(Unit) {
             pair = runCatching { withContext(ioDispatcher) { ks.pair() } }.onFailure { err = "Kiloswap does not answer: ${it.message}" }.getOrNull()
@@ -106,7 +110,7 @@ internal fun KiloswapPanel(ks: KiloswapModel, s: LightningModel.Status.Running, 
                     Text("On iPhone the swap only goes on while the app is open.", style = MaterialTheme.typography.bodySmall, color = Warn)
                 }
             },
-            confirmButton = { TextButton(onClick = { confirm = null; ks.pay(w) }) { Text("PAY AND MOVE", color = LnGold) } },
+            confirmButton = { TextButton(onClick = { confirm = null; runCatching { ks.pay(w) }.onFailure { err = it.message } }) { Text("PAY AND MOVE", color = LnGold) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("CANCEL") } })
     }
 }

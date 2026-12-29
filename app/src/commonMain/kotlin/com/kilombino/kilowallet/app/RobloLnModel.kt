@@ -27,21 +27,32 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
 
     /**
      * Pays [bolt11] for [order]: [onLocked] once its HTLC is out (the coordinator sees it locked),
-     * [onFailed] when it never gets there. Then followed to its end, kept across restarts.
+     * [onFailed] when it never gets there. Then followed to its end, kept across restarts. An invoice this
+     * wallet is already paying, with no HTLC of it seen out yet, is never paid again nor reported locked:
+     * [onPending] says so, and its follow-up answers [onLocked] or [onFailed] when it knows (Android 1.8.6).
      */
     @OptIn(kotlin.time.ExperimentalTime::class)
-    fun pay(bolt11: String, order: String, onLocked: () -> Unit, onFailed: (String) -> Unit) {
+    fun pay(bolt11: String, order: String, onLocked: () -> Unit, onFailed: (String) -> Unit, onPending: (String) -> Unit = onFailed) {
         scope.launch {
             val req = runCatching { Lnd.decode(bolt11) }.getOrElse { onFailed("Not a Lightning invoice: ${it.message}"); return@launch }
             if (!req.blake2b) { onFailed("This invoice is not for Bitcoin (BLAKE2b)."); return@launch }
-            if (holds.owns(req.hash) || !start(req.hash)) { onLocked(); return@launch }
+            val owned = holds.owns(req.hash)
+            if (owned || req.hash in following.value) {
+                if (holds.held().firstOrNull { it.hash == req.hash }?.locked == true) { onLocked(); return@launch }
+                waitFor(req.hash, Waiter(onLocked, onFailed))
+                onPending(PENDING)
+                if (owned && Lnd.running && start(req.hash))
+                    scope.launch { ended(req.hash, runCatching { Lnd.trackHold(req.hash) { locked(req.hash) } }.exceptionOrNull()) }
+                return@launch
+            }
+            if (!start(req.hash)) { waitFor(req.hash, Waiter(onLocked, onFailed)); onPending(PENDING); return@launch }
             holds.keep(RobloHolds.Held(req.hash, order, req.sats, nowS(), false))
             reminder()
             val work = platform.lightning?.beginBackgroundWork("Roblosats lock")
             var answered = false
             val r = runCatching {
                 Lnd.payHold(bolt11, lightning.feeLimit(req.sats)) {
-                    holds.keep(RobloHolds.Held(req.hash, order, req.sats, nowS(), true))
+                    locked(req.hash)
                     platform.lightning?.endBackgroundWork(work)
                     if (!answered) { answered = true; onLocked() }
                 }
@@ -50,6 +61,24 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
             r.onFailure { e -> if (!answered) { answered = true; onFailed(Lnd.payError(e)) } }
             ended(req.hash, r.exceptionOrNull())
         }
+    }
+
+    /** A sheet waiting on a payment already under way. */
+    private class Waiter(val onLocked: () -> Unit, val onFailed: (String) -> Unit)
+    private val waiters = kotlinx.coroutines.flow.MutableStateFlow<Map<String, List<Waiter>>>(emptyMap())
+
+    private fun waitFor(hash: String, w: Waiter) {
+        while (true) { val cur = waiters.value; if (waiters.compareAndSet(cur, cur + (hash to (cur[hash].orEmpty() + w)))) return }
+    }
+    private fun takeWaiters(hash: String): List<Waiter> {
+        while (true) { val cur = waiters.value; val mine = cur[hash] ?: return emptyList(); if (waiters.compareAndSet(cur, cur - hash)) return mine }
+    }
+
+    /** An HTLC of [hash] is out: kept as locked, and whoever waits for it is told. */
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    private fun locked(hash: String) {
+        holds.held().firstOrNull { it.hash == hash }?.let { if (!it.locked) holds.keep(it.copy(locked = true)) }
+        takeWaiters(hash).forEach { runCatching { it.onLocked() } }
     }
 
     /** True when [hash] was not followed yet (now it is). */
@@ -68,7 +97,7 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
         if (!Lnd.running) return
         for (h in holds.held()) {
             if (!start(h.hash)) continue
-            scope.launch { ended(h.hash, runCatching { Lnd.trackHold(h.hash) }.exceptionOrNull()) }
+            scope.launch { ended(h.hash, runCatching { Lnd.trackHold(h.hash) { locked(h.hash) } }.exceptionOrNull()) }
         }
     }
 
@@ -76,6 +105,8 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
     private fun ended(hash: String, outcome: Throwable?) {
         stop(hash)
         if (RobloHolds.keepFollowing(outcome)) return
+        // Charged (it was locked, then settled) or finally failed (nothing locked any more): a waiting sheet hears which.
+        takeWaiters(hash).forEach { w -> runCatching { if (outcome == null) w.onLocked() else w.onFailed(Lnd.payError(outcome)) } }
         holds.drop(hash)
         reminder()
         scope.launch { runCatching { lightning.refresh() } }
@@ -90,5 +121,10 @@ class RobloLnModel(private val platform: AppPlatform, private val lightning: Lig
         else r.remind(null, "", "")
     }
 
-    companion object { const val REMIND_S = 6 * 3600L }
+    companion object {
+        const val REMIND_S = 6 * 3600L
+        /** What the sheet says for an invoice this wallet is already paying, before its HTLC is out. */
+        const val PENDING = "This invoice is already being paid from this wallet, and isn't locked yet. Don't pay it again: " +
+            "this says so by itself once it is locked, or why not."
+    }
 }

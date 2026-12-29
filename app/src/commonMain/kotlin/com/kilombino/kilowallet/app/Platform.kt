@@ -126,6 +126,8 @@ interface AppPlatform {
     val sockets: WebSocketFactory get() = WebSocketFactory { _, _ -> error("no WebSocket on this platform") }
     /** "Face ID", "Touch ID" or "your passcode": what unlocks the words on this device. */
     val unlockName: String
+    /** The device's time zone, as seconds east of UTC now (times shown as the user's clock reads them). */
+    fun utcOffsetSeconds(): Int = 0
     /** A QR code image for [text], or null if this platform cannot draw one. */
     fun qrImage(text: String): ImageBitmap?
     val canScanQr: Boolean
