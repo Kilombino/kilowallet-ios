@@ -26,12 +26,15 @@ data class ScriptHashBalance(val confirmed: Long, val unconfirmed: Long) {
 
 open class ElectrumException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** The server answered [method] with a JSON-RPC error (the connection itself is fine). */
+class ElectrumServerError(val method: String, val error: JsonElement) : ElectrumException("$method: $error")
+
 /** The server's TLS certificate is not the pinned one; [fingerprint] is the new one, for the user to check. */
 class CertificateChangedException(val endpoint: String, val fingerprint: String) :
     ElectrumException("The certificate of $endpoint has CHANGED; nothing was sent to it. Check the new fingerprint before trusting it.")
 
 /**
- * A minimal Electrum client (protocol 1.4 to 1.6), ported from the Android app's
+ * A minimal Electrum client (protocol 1.4 to 1.8), ported from the Android app's
  * `chain/ElectrumClient.kt` (same requests, same checks) over a platform [LineTransport] instead
  * of java.net sockets, and kotlinx.serialization instead of org.json.
  *
@@ -94,21 +97,22 @@ class ElectrumClient(
     var serverVersion: String? = null
         private set
 
-    /** The protocol version the server agreed to: "1.4" up to "1.6". */
+    /** The protocol version the server agreed to: "1.4" up to "1.8". */
     var protocol: String = "1.4"
         private set
 
     /**
-     * Agree on a protocol version: anything from 1.4 to 1.6 (Android app: `negotiate`, 1.1.1). A
-     * server whose chain has headers that are not 80 bytes (BLAKE2b's are 164) sends them in
-     * batches only from 1.6 on, so one that refuses blockchain.block.headers below it (Shulcrum 2.1)
-     * picks 1.6; a server that knows only 1.4 keeps it. Nothing this client calls changes between
-     * them but blockchain.relayfee, gone in 1.6 (see [relayFeePerKb]); headers are read in either form.
+     * Agree on a protocol version: anything from 1.4 to 1.8 (Android app: `negotiate`, 1.8.5). 1.8
+     * says "headers are 80 or 164 bytes, read from bit 31 of their version" (electrum-header-v2): a
+     * server on a chain with 164-byte headers that follows it (paulscode's Electrs Pruned) refuses
+     * anything below; Shulcrum/Frigate picks 1.6; a server that knows only 1.4 keeps it. Nothing this
+     * client calls changes between them but the relay fee (see [relayFeePerKb]); this client reads
+     * only single headers (headers.subscribe, block.header), whose length is their own.
      */
     private fun negotiate() {
         val version = call("server.version", buildJsonArray {
             add(JsonPrimitive("Kilowallet-iOS"))
-            add(buildJsonArray { add(JsonPrimitive("1.4")); add(JsonPrimitive("1.6")) })
+            add(buildJsonArray { add(JsonPrimitive("1.4")); add(JsonPrimitive("1.8")) })
         })
         val arr = version as? JsonArray
         serverVersion = arr?.firstOrNull()?.jsonPrimitive?.contentOrNull ?: version.toString()
@@ -189,7 +193,7 @@ class ElectrumClient(
 
             val obj = try { Json.parseToJsonElement(line).jsonObject } catch (e: Exception) { continue }
             val err = obj["error"]
-            if (err != null && err !is JsonNull) throw ElectrumException("$method: $err")
+            if (err != null && err !is JsonNull) throw ElectrumServerError(method, err)
             if ((obj["id"] as? JsonPrimitive)?.intOrNull != id) continue   // a notification, not our answer
             return obj["result"] ?: JsonNull
         }
@@ -313,15 +317,22 @@ class ElectrumClient(
     fun estimateFeePerKb(blocks: Int): Double = if (node != null) node.estimateFeePerKb(blocks) else
         (call("blockchain.estimatefee", params(blocks)) as? JsonPrimitive)?.doubleOrNull ?: -1.0
 
-    /** The server's minimum relay fee, in BTC/kB. */
+    /**
+     * The server's minimum relay fee, in BTC/kB (Android 1.8.5). blockchain.relayfee is gone in 1.6
+     * (ElectrumX drops it) and mempool.get_info carries the same number; but a server may agree to
+     * 1.6 or 1.8 and keep the 1.4 method set (Electrs Pruned at 1.8 has relayfee and no
+     * mempool.get_info). The one the version points at is asked first, the other when the server
+     * says it doesn't know it.
+     */
     fun relayFeePerKb(): Double {
         node?.let { return it.relayFeePerKb() }
-        if (protocolAtLeast("1.6")) {
-            // blockchain.relayfee is gone in 1.6; mempool.get_info carries the same number.
+        val viaInfo = {
             val info = call("mempool.get_info", JsonArray(emptyList())) as? JsonObject
-            return info?.get("minrelaytxfee")?.jsonPrimitive?.doubleOrNull?.takeIf { !it.isNaN() } ?: 0.0
+            info?.get("minrelaytxfee")?.jsonPrimitive?.doubleOrNull?.takeIf { !it.isNaN() } ?: 0.0
         }
-        return (call("blockchain.relayfee", JsonArray(emptyList())) as? JsonPrimitive)?.doubleOrNull ?: 0.0
+        val viaRelayFee = { (call("blockchain.relayfee", JsonArray(emptyList())) as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+        val (first, second) = if (protocolAtLeast("1.6")) viaInfo to viaRelayFee else viaRelayFee to viaInfo
+        return try { first() } catch (e: ElectrumServerError) { second() }
     }
 
     internal fun protocolAtLeast(v: String): Boolean = protocolAtLeast(protocol, v)

@@ -45,7 +45,10 @@ class ElectrumClientTest {
                     val pick = versions.filter { v -> range.size == 1 && v == range[0] || range.size == 2 && v >= range[0] && v <= range[1] }.maxOrNull()
                     JsonArray(listOf(JsonPrimitive("FakeServer 1.0"), JsonPrimitive(pick ?: "1.4")))
                 } else answer(method, params)
-                pending += buildJsonObject { put("jsonrpc", "2.0"); put("id", o["id"]!!.jsonPrimitive.int); put("result", result) }.toString()
+                // An answer {"__error": …} stands for the server's JSON-RPC error (an unknown method, say).
+                val err = (result as? kotlinx.serialization.json.JsonObject)?.get("__error")
+                pending += buildJsonObject { put("jsonrpc", "2.0"); put("id", o["id"]!!.jsonPrimitive.int)
+                    if (err != null) put("error", err) else put("result", result) }.toString()
             }
             // A notification first, as a real server may send: the client must skip it.
             pending.addFirst("""{"jsonrpc":"2.0","method":"blockchain.headers.subscribe","params":[]}""")
@@ -72,7 +75,7 @@ class ElectrumClientTest {
         val c = client(server)
         c.connect()
         assertEquals("1.6", c.protocol)
-        assertEquals(listOf("1.4", "1.6"), server.requests.first().second[1].jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("1.4", "1.8"), server.requests.first().second[1].jsonArray.map { it.jsonPrimitive.content })
         assertEquals(0.000001, c.relayFeePerKb())
         assertTrue(server.requests.none { it.first == "blockchain.relayfee" })
     }
@@ -90,6 +93,45 @@ class ElectrumClientTest {
         c.connect()
         assertEquals("1.4", c.protocol)
         assertEquals(0.00001, c.relayFeePerKb())
+    }
+
+    private fun unknown(m: String) = buildJsonObject { put("__error", buildJsonObject { put("code", -32601); put("message", "method not found: $m") }) }
+
+    /** Electrs Pruned on a chain with 164-byte headers (Android 1.8.5): exactly 1.8, with the 1.4 method set. */
+    @Test
+    fun agreesOn18AndFallsBackToRelayFee() {
+        val server = FakeServer(listOf("1.8")) { m, _ ->
+            when (m) {
+                "blockchain.headers.subscribe" -> tip
+                "mempool.get_info" -> unknown(m)
+                "blockchain.relayfee" -> JsonPrimitive(0.00001)
+                else -> error("unexpected $m")
+            }
+        }
+        val c = client(server)
+        c.connect()
+        assertEquals("1.8", c.protocol)
+        assertEquals(0.00001, c.relayFeePerKb())
+        assertEquals(listOf("mempool.get_info", "blockchain.relayfee"), server.requests.map { it.first }.filter { it != "server.version" && it != "blockchain.headers.subscribe" })
+        // The connection still answers after the error.
+        assertEquals(980_000, c.blockHeight())
+    }
+
+    /** ElectrumX at 1.6 has no blockchain.relayfee; a 1.4 server that somehow lacks it is asked mempool.get_info. */
+    @Test
+    fun relayFeeFromWhicheverMethodTheServerHas() {
+        val server = FakeServer(listOf("1.4")) { m, _ ->
+            when (m) {
+                "blockchain.headers.subscribe" -> tip
+                "blockchain.relayfee" -> unknown(m)
+                "mempool.get_info" -> buildJsonObject { put("minrelaytxfee", 0.000002) }
+                else -> error("unexpected $m")
+            }
+        }
+        val c = client(server)
+        c.connect()
+        assertEquals("1.4", c.protocol)
+        assertEquals(0.000002, c.relayFeePerKb())
     }
 
     @Test
