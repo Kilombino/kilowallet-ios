@@ -2952,6 +2952,7 @@
 "Could not save the swap on this device. Nothing was paid.": "Impossibile salvare lo swap su questo dispositivo. Non è stato pagato nulla.",
 "The swap's secrets could not be read back from this device's keystore. Nothing was paid.": "I segreti dello swap non si sono potuti rileggere dal keystore del dispositivo. Non è stato pagato nulla.",
 "The swap's secrets are not safely saved on this device: not paid.": "I segreti dello swap non sono salvati in modo sicuro su questo dispositivo: non pagato.",
+"{0} confirmations. Waiting for both nodes to lock it in; the channel works meanwhile.": "{0} conferme. In attesa che entrambi i nodi lo blocchino; intanto il canale funziona.",
 "your passcode": "il tuo codice",
 "That is not the word written at that position. Check your paper and try again.": "Non è la parola scritta in quella posizione. Controlla il tuo foglio e riprova.",
 "Enter 12 or 24 words.": "Inserisci 12 o 24 parole.",

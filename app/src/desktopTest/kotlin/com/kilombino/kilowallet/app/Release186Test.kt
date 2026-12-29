@@ -94,6 +94,7 @@ class Release186Test {
         assertEquals("Waiting for its first confirmation. The channel works meanwhile.", spliceLines(sp, 0).second)
         assertFalse(spliceUnconfirmed(sp, 4))
         assertEquals("4/6 confirmations. The channel works meanwhile.", spliceLines(sp, 4).second)
+        assertEquals("17 confirmations. Waiting for both nodes to lock it in; the channel works meanwhile.", spliceLines(sp, 17).second)
         assertEquals("Confirmed. Waiting for the other node to lock it in (it may wait for more confirmations).",
             spliceLines(splice("confirmed", we = true), 9).second)
         assertFalse(spliceUnconfirmed(splice("broadcast", dead = true), null))

@@ -2939,6 +2939,7 @@
 "Could not save the swap on this device. Nothing was paid.": "无法在这台设备上保存该兑换。没有支付任何东西。",
 "The swap's secrets could not be read back from this device's keystore. Nothing was paid.": "无法从设备密钥库读回该兑换的密钥。没有支付任何东西。",
 "The swap's secrets are not safely saved on this device: not paid.": "该兑换的密钥没有安全地保存在这台设备上：未支付。",
+"{0} confirmations. Waiting for both nodes to lock it in; the channel works meanwhile.": "{0} 次确认。正在等待双方节点锁定；在此期间通道照常工作。",
 "your passcode": "你的密码",
 "That is not the word written at that position. Check your paper and try again.": "这不是该位置上写的词。请核对你的纸并重试。",
 "Enter 12 or 24 words.": "请输入 12 或 24 个词。",
