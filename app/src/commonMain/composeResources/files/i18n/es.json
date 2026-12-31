@@ -3025,7 +3025,7 @@
 "No movements yet. Receive to an address from RECEIVE.": "Aún no hay movimientos. Recibe en una dirección desde RECIBIR.",
 "block {0} · {1}": "bloque {0} · {1}",
 "pending": "pendiente",
-"{0} conf": "{0} conf",
+"{0} conf": "{0} conf.",
 "Movement": "Movimiento",
 "in the mempool": "en la mempool",
 "block": "bloque",
@@ -3612,5 +3612,12 @@
 "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (the Umbrel's Electrum apps and most .onion addresses are plain: 50001, 50201, 50601). If they don't match, the connection shows as closed or broken.": "Usa el puerto que corresponde: ssl:// con el puerto SSL, tcp:// con el normal (las apps de Electrum del Umbrel y la mayoría de direcciones .onion son sin SSL: 50001, 50201, 50601). Si no coinciden, la conexión se cierra o sale rota.",
 "If a .local name doesn't resolve, use the node's IP address instead (e.g. 192.168.1.20:50001). The phone must be on the same Wi-Fi as the node, and Kilowallet needs Local Network access (Settings › Privacy & Security › Local Network).": "Si un nombre .local no se resuelve, usa en su lugar la dirección IP del nodo (p. ej. 192.168.1.20:50001). El móvil tiene que estar en la misma wifi que el nodo, y Kilowallet necesita acceso a la red local (Ajustes › Privacidad y seguridad › Red local).",
 "If a .local name doesn't resolve, use the node's IP address (e.g. 192.168.1.20) instead. The phone must be on the same Wi-Fi as the node.": "Si un nombre .local no se resuelve, usa en su lugar la dirección IP del nodo (p. ej. 192.168.1.20). El móvil tiene que estar en la misma wifi que el nodo.",
-"{0} did not answer in time. Is the node on, and is this phone on the same Wi-Fi? Kilowallet needs Local Network access for it (Settings › Privacy & Security › Local Network). If a VPN is on, turn it off: it can block the way to your home network.": "{0} no respondió a tiempo. ¿Está el nodo encendido y este móvil en la misma wifi? Kilowallet necesita acceso a la red local para ello (Ajustes › Privacidad y seguridad › Red local). Si tienes una VPN activada, apágala: puede bloquear el camino a tu red de casa."
+"{0} did not answer in time. Is the node on, and is this phone on the same Wi-Fi? Kilowallet needs Local Network access for it (Settings › Privacy & Security › Local Network). If a VPN is on, turn it off: it can block the way to your home network.": "{0} no respondió a tiempo. ¿Está el nodo encendido y este móvil en la misma wifi? Kilowallet necesita acceso a la red local para ello (Ajustes › Privacidad y seguridad › Red local). Si tienes una VPN activada, apágala: puede bloquear el camino a tu red de casa.",
+"awaiting confirmation": "esperando confirmación",
+"min {0} people": "mín. {0} personas",
+"min {0}": "mín. {0}",
+"MINING": "MINERÍA",
+"SELF": "PROPIO",
+"EXTERNAL": "EXTERNO",
+"POOL": "POOL"
 }

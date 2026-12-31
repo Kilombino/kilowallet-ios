@@ -3584,5 +3584,12 @@
 "Use the port that matches: ssl:// with the SSL port, tcp:// with the plain one (the Umbrel's Electrum apps and most .onion addresses are plain: 50001, 50201, 50601). If they don't match, the connection shows as closed or broken.": "Nimm den passenden Port: ssl:// mit dem SSL-Port, tcp:// mit dem unverschlüsselten (die Electrum-Apps des Umbrel und die meisten .onion-Adressen sind unverschlüsselt: 50001, 50201, 50601). Passen sie nicht zusammen, zeigt sich das als geschlossene oder kaputte Verbindung.",
 "If a .local name doesn't resolve, use the node's IP address instead (e.g. 192.168.1.20:50001). The phone must be on the same Wi-Fi as the node, and Kilowallet needs Local Network access (Settings › Privacy & Security › Local Network).": "Wird ein .local-Name nicht aufgelöst, nimm stattdessen die IP-Adresse des Knotens (z. B. 192.168.1.20:50001). Das Handy muss im selben WLAN wie der Knoten sein, und Kilowallet braucht Zugriff aufs lokale Netzwerk (Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk).",
 "If a .local name doesn't resolve, use the node's IP address (e.g. 192.168.1.20) instead. The phone must be on the same Wi-Fi as the node.": "Wird ein .local-Name nicht aufgelöst, nimm stattdessen die IP-Adresse des Knotens (z. B. 192.168.1.20). Das Handy muss im selben WLAN wie der Knoten sein.",
-"{0} did not answer in time. Is the node on, and is this phone on the same Wi-Fi? Kilowallet needs Local Network access for it (Settings › Privacy & Security › Local Network). If a VPN is on, turn it off: it can block the way to your home network.": "{0} hat nicht rechtzeitig geantwortet. Ist der Knoten an und dieses Handy im selben WLAN? Kilowallet braucht dafür Zugriff aufs lokale Netzwerk (Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk). Ist ein VPN an, schalte es aus: es kann den Weg in dein Heimnetz versperren."
+"{0} did not answer in time. Is the node on, and is this phone on the same Wi-Fi? Kilowallet needs Local Network access for it (Settings › Privacy & Security › Local Network). If a VPN is on, turn it off: it can block the way to your home network.": "{0} hat nicht rechtzeitig geantwortet. Ist der Knoten an und dieses Handy im selben WLAN? Kilowallet braucht dafür Zugriff aufs lokale Netzwerk (Einstellungen › Datenschutz & Sicherheit › Lokales Netzwerk). Ist ein VPN an, schalte es aus: es kann den Weg in dein Heimnetz versperren.",
+"awaiting confirmation": "wartet auf Bestätigung",
+"min {0} people": "min. {0} Personen",
+"min {0}": "min. {0}",
+"MINING": "MINING",
+"SELF": "EIGEN",
+"EXTERNAL": "EXTERN",
+"POOL": "POOL"
 }

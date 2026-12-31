@@ -40,7 +40,7 @@
  "No movements yet. Receive to an address from RECEIVE.": "Pas encore de mouvements. Reçois sur une adresse depuis RECEVOIR.",
  "block {0} · {1}": "bloc {0} · {1}",
  "pending": "en attente",
- "{0} conf": "{0} conf",
+ "{0} conf": "{0} conf.",
  "{0} confirmations": "{0} confirmations",
  "Movement": "Mouvement",
  "in the mempool": "dans la mempool",

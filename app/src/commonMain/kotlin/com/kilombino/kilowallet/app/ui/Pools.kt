@@ -50,6 +50,7 @@ import com.kilombino.kilowallet.core.crypto.Address
 import com.kilombino.kilowallet.core.kilojoin.NostrEvent
 import com.kilombino.kilowallet.core.kilojoin.PoolPayment
 import com.kilombino.kilowallet.core.kilojoin.PoolSession
+import com.kilombino.kilowallet.core.kilojoin.RoundView
 import com.kilombino.kilowallet.core.kilojoin.PoolTx
 import com.kilombino.kilowallet.core.kilojoin.Protocol
 import com.kilombino.kilowallet.core.wallet.SpendableUtxo
@@ -309,7 +310,9 @@ private fun WatchKeyPanel(pools: PoolsModel, ui: PoolsUi) {
 private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.State, rev: Long, platform: AppPlatform) {
     if (rev < 0) return // read, so the card is drawn again when the round changes in place
     val uri = LocalUriHandler.current
-    val color = when (st.phase) {
+    // 1.8.9: done from the first confirmation (the session still waits for DEPTH, see RoundView).
+    val shown = RoundView.shown(st)
+    val color = when (shown) {
         PoolSession.Phase.CONFIRMED -> Good
         PoolSession.Phase.ABORTED, PoolSession.Phase.REJECTED -> Bad
         PoolSession.Phase.SIGNING, PoolSession.Phase.VOTING -> Warn
@@ -324,11 +327,12 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
             Text("${poolAmount(t)} sats", style = MaterialTheme.typography.titleMedium, color = TextMain, modifier = Modifier.weight(1f))
             Text((if (t.private) "🔒 " else "") + (if (st.creator) "your pool" else "joined"), style = MaterialTheme.typography.bodySmall, color = TextFaint)
         }
-        Text(when (st.phase) {
+        Text(when (shown) {
             PoolSession.Phase.JOINING -> if (st.joinAfter > NostrEvent.nowSeconds())
                 "Joining in ${st.joinAfter - NostrEvent.nowSeconds()} s: a random wait, so your seats don't show up together." else "Asking to join…"
-            // The pool's minimum instead of when it closes (1.7.3): what it is waiting for.
-            PoolSession.Phase.OPEN -> "Waiting for people · $people/${t.maxPeers} · min. ${t.minPeers}"
+            // The pool's minimum instead of when it closes (1.7.3): what it is waiting for. 1.8.9: numbers
+            // first ("2/5 · min 3 people"), so a narrow card never cuts the minimum off.
+            PoolSession.Phase.OPEN -> RoundView.peopleLine(people, t.maxPeers, t.minPeers)
             PoolSession.Phase.VOTING -> "Close now with $people people?"
             PoolSession.Phase.CLOSING -> "Closing with $people people · collecting the equal outputs"
             // Android's words (1.7.3), one sentence per case.
@@ -340,11 +344,11 @@ private fun RoundCard(model: WalletModel, pools: PoolsModel, st: PoolSession.Sta
                     else "Signed · the round stopped · your coin is held")
                 else if (pools.session(st.key)?.reserved == true) "Signed · your coins are held until the round resolves"
                 else "Ready: check and sign within ${remaining(st.phaseDeadline)}"
-            // Confirmed only 6 deep, and a round whose broadcast failed goes again (Android 1.5.1).
+            // A round whose broadcast failed goes again (Android 1.5.1). 1.8.9: once in a block it shows as
+            // done ("Done · Confirmed · 1 conf"); the session still ends only DEPTH deep.
             PoolSession.Phase.BROADCAST -> if (st.reason.startsWith(PoolSession.NOT_SENT)) "Signed · not sent yet, it goes again"
-                else if (st.confs > 0) "Sent · confirmed ${st.confs}/${PoolSession.DEPTH}"
-                else "Sent · waiting for the first confirmation"
-            PoolSession.Phase.CONFIRMED -> "Confirmed ✓"
+                else RoundView.AWAITING
+            PoolSession.Phase.CONFIRMED -> RoundView.confirmedLabel(st.confs)
             PoolSession.Phase.ABORTED -> "Cancelled: ${reasonText(st.reason)}. Your coins did not move."
             PoolSession.Phase.REJECTED -> "Refused: ${reasonText(st.reason)}"
         }, style = MaterialTheme.typography.bodySmall, color = color)
@@ -455,7 +459,7 @@ private fun timesOf(st: PoolSession.State): String? {
     fun day(at: Long) = civilDay(at / 86400).let { (y, m, d) -> "$d ${months[m - 1]} $y, " } + hhmm(at)
     fun sameDay(a: Long, b: Long) = a / 86400 == b / 86400
     val sent = st.sentAt; val ended = st.endedAt
-    return when (st.phase) {
+    return when (RoundView.shown(st)) {
         PoolSession.Phase.BROADCAST -> if (sent > 0) "📅 Sent ${day(sent)}" else null
         PoolSession.Phase.CONFIRMED -> when {
             sent > 0 && ended > 0 -> "📅 Sent ${day(sent)} · confirmed ${if (sameDay(sent, ended)) hhmm(ended) else day(ended)}"
