@@ -7,7 +7,7 @@ Version 1.7.2, at the level of Kilowallet for Android 1.7.2 where iOS allows it:
 (hot and watch-only, Taproot, coin control, PSBT/UR), a Lightning node in the app (Lightning Fork
 v0.21.8-beta-blake2b.24.6, the same engine as Android, over the app's own Tor, Arti 2.9.0) with
 Kiloswap (Lightning to on-chain), Ark, Kilojoin, JoinBlaket, the 🤖 ROBLO tab (the Roblosats client
-v0.9.19-kw11 in the app, over its Tor) and the 🫙 JM wallet (a JoinMarket/Jam wallet watched
+v0.9.20-kw12 in the app, over its Tor) and the 🫙 JM wallet (a JoinMarket/Jam wallet watched
 read-only: jars, coins, maker earnings, fidelity bonds). The list below starts from 0.4 (BTC only):
 
 - Create a wallet (12 or 24 words; the words are shown and then checked), restore from words
