@@ -642,6 +642,8 @@ class TakerSession(
         val hex = signed.toHex()
         val (viaMaker, seen) = broadcast(client, makers, signed, hex, txid, unsigned.outputs[0].scriptPubKey)
         if (!seen && !viaMaker) fail(TakerText.NOT_BROADCAST)
+        // 1.8.9: the movement list marks it JB (MovementTags, this phone only).
+        com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.JB, listOf(txid))
         return TakerResult.Sent(txid, hex, makers.size, makerFees, txFee, totalIn - totalOut, if (change > Fees.TAKER_DUST) change else 0,
             viaMaker, seen)
     }

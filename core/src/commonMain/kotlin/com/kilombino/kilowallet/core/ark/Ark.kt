@@ -490,7 +490,10 @@ object Ark {
             DepositTx(t.optString("txid"), t.optLong("balance_change_sat"),
                 t.optLong("onchain_fee_sat", -1).takeIf { it >= 0 },
                 t.optObj("confirmation")?.optInt("height"))
-        }.reversed()
+        }.reversed().also { l ->
+            // 1.8.9: the wallet's movement list marks these ARK (MovementTags, this phone only).
+            com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.ARK, l.map { it.txid })
+        }
     }.getOrDefault(emptyList())
 
     /**
@@ -647,6 +650,9 @@ object Ark {
             }
         }
         val anchored = moves.mapNotNull { it.onchainTxid }.toSet()
+        // 1.8.9: withdrawals and exits paid on-chain (to the wallet's own addresses, often): ARK in the movement list.
+        com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.ARK,
+            moves.filter { it.kind == "withdrawal" || it.kind == "emergency exit" }.mapNotNull { it.onchainTxid })
         val nowMs = now()
         val deposits = txs.filter { it.txid !in anchored && it.change != 0L }.map { t ->
             val ms = if (t.height == null || tip < 0) nowMs else nowMs - (tip - t.height).coerceAtLeast(0) * 600_000L

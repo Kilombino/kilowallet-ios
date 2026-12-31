@@ -116,8 +116,12 @@ private fun BtcTab(model: WalletModel, state: UiState) {
             } else {
                 Explain("tap a movement for its details")
                 val im by model.immature.collectAsState()
+                // 1.8.9: where each movement went or came from, from what this phone already knows (MovementTags).
+                val self = state.kind?.name
+                val tagSources = remember(state.txs, state.kind) { model.movementSources() }
                 state.txs.take(200).forEach { tx ->
                     MovementRow(tx, state.hidden, immature = im?.let { i -> i.coins.firstOrNull { it.coin.txid == tx.txid }?.let { immatureLine(i, it) } },
+                        tags = self?.let { com.kilombino.kilowallet.core.wallet.MovementTags.classify(tx, it, tagSources) } ?: emptyList(),
                         canReplace = hot && tx.pending && (tx.amount ?: 0) < 0,
                         canCpfp = hot && tx.pending && (tx.amount ?: 0) > 0,
                         onCpfp = { model.go(Screen.Cpfp(tx.txid)) },
@@ -293,7 +297,7 @@ internal fun TabColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, canReplace: Boolean, onReplace: (cancel: Boolean) -> Unit,
+private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, tags: List<String> = emptyList(), canReplace: Boolean, onReplace: (cancel: Boolean) -> Unit,
                         canCpfp: Boolean = false, onCpfp: () -> Unit = {}, onClick: () -> Unit) {
     // Each movement its own small card, with ↙ in / ↗ out (1.7.7).
     Row(Modifier.itemCard(onClick), verticalAlignment = Alignment.CenterVertically) {
@@ -305,6 +309,7 @@ private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, c
                 style = MaterialTheme.typography.bodyLarge, color = if (a != null && a > 0) Good else TextMain)
             Text(shortTxid(tx.txid), style = MaterialTheme.typography.bodySmall, color = TextFaint)
             immature?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Warn) }
+            MovementChips(tags, Purple)
         }
         if (canReplace) {
             // Status above, actions below: side by side they squeezed the amount (Android 1.2.5).

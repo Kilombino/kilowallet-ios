@@ -427,6 +427,22 @@ class LightningModel(private val platform: AppPlatform) {
         private set
     @Volatile private var lastLink = 0L
 
+    @Volatile private var lastChainMark = 0L
+
+    /**
+     * 1.8.9: the node's on-chain transactions (its wallet's, its channels' openings and closings), kept
+     * for the movement chips (LIGHTNING). Asked of the node on this phone only, at most every 5 minutes.
+     */
+    private suspend fun markChainTxs(ch: List<Lnd.Channel>, p: List<Lnd.Pending>, cl: List<Lnd.Closing>) {
+        val tag = com.kilombino.kilowallet.core.wallet.MovementTags.LIGHTNING
+        val reg = com.kilombino.kilowallet.core.wallet.MovementTags.Registry
+        runCatching { reg.mark(tag, (ch.map { it.point } + p.map { it.point }).map { it.substringBefore(':') } + cl.map { it.txid }) }
+        val now = Lnd.host.nowSeconds()
+        if (now - lastChainMark < 300) return
+        lastChainMark = now
+        runCatching { reg.mark(tag, Lnd.transactions().map { it.txid }) }
+    }
+
     /** Re-reads everything the screen shows. */
     suspend fun refresh(): Unit = withContext(ioDispatcher) { refreshHere() }
 
@@ -445,6 +461,7 @@ class LightningModel(private val platform: AppPlatform) {
             val pay = runCatching { Lnd.payments() }.getOrDefault(emptyList())
             _status.value = Status.Running(info, b, ch, p, chainTip, cl, inv, pay)
             watchInvoices(); followInFlight(pay)
+            markChainTxs(ch, p, cl)
         }.onFailure {
             // The wallet RPC can answer before LND has looked at its database: a locked wallet found here is opened here.
             if (Lnd.state() == Lnd.WalletState.LOCKED) runCatching { Lnd.unlock(password()) }

@@ -54,7 +54,15 @@ sealed interface ScanEvent {
 data class TxConf(val txid: String, val confirmations: Int, val pending: Boolean, val amount: Long? = null,
                   val spv: Boolean? = null, val height: Int = 0,
                   /** The miners' fee, known when every input is this wallet's (null: a foreign input, a coinbase). */
-                  val fee: Long? = null) {
+                  val fee: Long? = null,
+                  /** 1.8.9: a mined reward (its only input is the coinbase). */
+                  val coinbase: Boolean = false,
+                  /**
+                   * 1.8.9: the Electrum script hashes of the outputs that are NOT this wallet's (where a
+                   * send went), from the transaction the look already fetched; null when not known.
+                   * Matched only against the phone's own wallets ([MovementTags]), never asked about.
+                   */
+                  val foreignOuts: List<String>? = null) {
     /**
      * For a send: what went to the recipient(s), the fee left out ([amount] is what the wallet
      * lost, fee included). Null when it is not a send or the fee is unknown.
@@ -201,12 +209,14 @@ class Scanner(
     }.flowOn(worker)
 
     private fun confirmations(client: ElectrumClient, txHeights: Map<String, Int>, rows: List<AddressRow>, tip: Int): List<TxConf> {
-        val amounts = netAmounts(client, txHeights.keys, rows.map { it.scriptHash }.toSet())
+        val ours = rows.map { it.scriptHash }.toSet()
+        val amounts = netAmounts(client, txHeights.keys, ours)
         return txHeights.map { (id, h) ->
             val a = amounts[id]?.first
+            val sh = shapeOf(id, ours)
             TxConf(id, if (h <= 0) 0 else tip - h + 1, pending = h <= 0, amount = a,
                 spv = if (h > 0 && a != null && a > 0 && tip - h < SPV_WINDOW) spvCheck(client, id, h) else null,
-                height = h, fee = amounts[id]?.second)
+                height = h, fee = amounts[id]?.second, coinbase = sh?.first ?: false, foreignOuts = sh?.second)
         }.sortedWith(compareBy({ !it.pending }, { it.confirmations }))
     }
 
@@ -241,6 +251,16 @@ class Scanner(
         if (status == null) { statusCache.remove(key); return CachedAddress(null, emptyList(), ScriptHashBalance(0, 0)) }
         statusCache[key]?.takeIf { it.status == status }?.let { return it }
         return CachedAddress(status, client.history(scriptHash), client.balance(scriptHash)).also { statusCache[key] = it }
+    }
+
+    /**
+     * 1.8.9: from a transaction already fetched (the cache only, nothing asked): whether it is a
+     * mined reward, and the script hashes of its outputs that are not in [ours].
+     */
+    private fun shapeOf(txid: String, ours: Set<String>): Pair<Boolean, List<String>>? {
+        val tx = txCache[txid] ?: return null
+        val coinbase = tx.inputs.size == 1 && tx.inputs[0].txid.all { it == '0' } && tx.inputs[0].vout == -1
+        return coinbase to tx.outputs.map { Address.electrumScriptHash(it.scriptPubKey) }.filter { it !in ours }
     }
 
     /**

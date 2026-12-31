@@ -24,7 +24,9 @@ object JamWallet {
     }
 
     /** A movement of the wallet: what it did to each jar (+ in, − out), bonds left out. */
-    data class Movement(val txid: String, val height: Int, val confirmations: Int, val jarNets: Map<Int, Long>) {
+    data class Movement(val txid: String, val height: Int, val confirmations: Int, val jarNets: Map<Int, Long>,
+                        /** 1.8.9: a mined reward, and the outputs that are not this wallet's (script hashes), for the movement's chips. */
+                        val coinbase: Boolean = false, val foreignOuts: List<String>? = null) {
         val pending: Boolean get() = height <= 0
         val net: Long get() = jarNets.values.sum()
     }
@@ -151,6 +153,7 @@ object JamWallet {
     fun movements(heights: Map<String, Int>, confs: Map<String, Int>, rows: List<Row>, txOf: (String) -> TxParse.Tx?,
                   prev: (String) -> TxParse.Tx?): List<Movement> {
         val jarOf = rows.filter { it.chainIndex != JoinMarket.BOND_BRANCH }.associate { it.scriptHash to it.jar }
+        val ours = rows.map { it.scriptHash }.toSet()
         return heights.mapNotNull { (id, h) ->
             val tx = txOf(id) ?: return@mapNotNull null
             val nets = HashMap<Int, Long>()
@@ -160,7 +163,8 @@ object JamWallet {
                 val o = p.outputs.getOrNull(i.vout) ?: return@forEach
                 jarOf[Address.electrumScriptHash(o.scriptPubKey)]?.let { nets[it] = (nets[it] ?: 0) - o.value }
             }
-            Movement(id, h, confs[id] ?: 0, nets.filterValues { it != 0L })
+            Movement(id, h, confs[id] ?: 0, nets.filterValues { it != 0L }, coinbase = isCoinbase(tx),
+                foreignOuts = tx.outputs.map { Address.electrumScriptHash(it.scriptPubKey) }.filter { it !in ours })
         }.sortedWith(compareBy({ !it.pending }, { it.confirmations }))
     }
 

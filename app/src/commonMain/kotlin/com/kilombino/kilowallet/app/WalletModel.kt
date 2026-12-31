@@ -365,6 +365,11 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     init {
+        // 1.8.9: the movement chips' registry and the wallets' index, in the settings (MovementTags).
+        com.kilombino.kilowallet.core.wallet.MovementTags.store = object : com.kilombino.kilowallet.core.wallet.MovementTags.Store {
+            override fun get(key: String): String? = prefs.get("movetags.$key")
+            override fun put(key: String, value: String?) = prefs.put("movetags.$key", value)
+        }
         // Tor's two settings (Android: "Only over Tor" on by default, Electrum through Tor off).
         com.kilombino.kilowallet.core.tor.Tor.only = prefs.get(K_TOR_ONLY) != "0"
         com.kilombino.kilowallet.core.tor.Tor.electrum = prefs.get(K_TOR_ELECTRUM) == "1"
@@ -726,6 +731,7 @@ class WalletModel(private val platform: AppPlatform) {
         } else {
             prefs.put(K_WATCH, null); prefs.put(K_WATCH_TYPE, null)
         }
+        s.kind?.let { com.kilombino.kilowallet.core.wallet.MovementTags.OwnIndex.forget(it.name) }
         val left = if (s.kind == WalletKind.HOT) s.watchKey?.let { WalletKind.WATCH } else s.hotZpub?.let { WalletKind.HOT }
         prefs.put(K_ACTIVE, left?.name)
         _state.update { UiState(endpoint = it.endpoint, pinned = it.pinned, fiat = it.fiat, market = it.market,
@@ -807,7 +813,7 @@ class WalletModel(private val platform: AppPlatform) {
                         _state.update { it.copy(scan = ScanPhase.Done, rows = ev.rows, txs = ev.txs, height = ev.height,
                             answeredAt = com.kilombino.kilowallet.app.ui.nowMillis(), unreachable = null) }
                         rememberUsed(s, ev.rows)
-                        s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
+                        s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows); rememberOwn(it, ev.rows, ev.txs) }
                         platform.demoScreen?.substringBefore('@')?.takeIf { it == "home" || it == "simple" || it == "immature" }?.let { platform.markReady(it) }
                     }
                     is ScanEvent.Failed -> _state.update { it.copy(scan = ScanPhase.Error(ev.message), unreachable = ev.message) }
@@ -841,7 +847,7 @@ class WalletModel(private val platform: AppPlatform) {
                         _state.update { it.copy(rows = ev.rows, txs = ev.txs, height = ev.height, refreshing = false, scan = ScanPhase.Done,
                             answeredAt = com.kilombino.kilowallet.app.ui.nowMillis(), unreachable = null) }
                         rememberUsed(s, ev.rows)
-                        s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows) }
+                        s.kind?.let { BalanceWatch.remember(prefs, it.name, ev.rows); rememberOwn(it, ev.rows, ev.txs) }
                     }
                     // The figures stay, said to be the last ones the server gave (no more green "scan complete" over them).
                     is ScanEvent.Failed -> _state.update { it.copy(refreshing = false, unreachable = ev.message) }
@@ -1592,6 +1598,21 @@ class WalletModel(private val platform: AppPlatform) {
     private fun walkTo(account: String): Map<Int, Int> = mapOf(0 to usedTop(account, 0), 1 to usedTop(account, 1))
 
     /** After a look: what it found used is remembered, so a later look never stops short of it. */
+    /** 1.8.9: what this wallet owns, for the other wallets' movement chips (MovementTags; ids only, on this phone). */
+    private fun rememberOwn(kind: WalletKind, rows: List<AddressRow>, txs: List<TxConf>) {
+        com.kilombino.kilowallet.core.wallet.MovementTags.OwnIndex.save(kind.name, rows.map { it.scriptHash }, txs.map { it.txid to (it.amount ?: 0L) })
+    }
+
+    /**
+     * 1.8.9: what the movement chips need, from this phone only: the settings (MovementTags) and,
+     * in memory, the pools' rounds and the Kiloswap swaps.
+     */
+    fun movementSources(): com.kilombino.kilowallet.core.wallet.MovementTags.Sources = runCatching {
+        com.kilombino.kilowallet.core.wallet.MovementTags.gather(
+            pools = pools.state.value.rounds.mapNotNull { it.txid },
+            lightning = kiloswap.swaps.value.flatMap { listOfNotNull(it.claimTxid, it.lockupTxid) })
+    }.getOrDefault(com.kilombino.kilowallet.core.wallet.MovementTags.Sources())
+
     private fun rememberUsed(s: UiState, rows: List<AddressRow>) {
         val main = s.zpub ?: return
         for (b in 0..1) {

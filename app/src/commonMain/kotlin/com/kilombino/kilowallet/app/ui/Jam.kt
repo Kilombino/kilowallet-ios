@@ -166,6 +166,8 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
             SectionLabel(if (openJars.isEmpty()) "Movements" else "Movements · " + openJars.sorted().joinToString(", ") { com.kilombino.kilowallet.app.i18n.I18n.keep(JoinMarket.JARS[it]) }, accent)
             val moves = look.movements.filter { m -> openJars.isEmpty() || m.jarNets.keys.any { it in openJars } }
             if (moves.isEmpty()) Text("No movements yet.", style = MaterialTheme.typography.bodySmall, color = TextFaint)
+            // 1.8.9: where each movement went or came from, from what this phone already knows (MovementTags).
+            val tagSources = androidx.compose.runtime.remember(look) { model.movementSources() }
             moves.take(30).forEach { m ->
                 val net = if (openJars.isEmpty()) m.net else m.jarNets.filterKeys { it in openJars }.values.sum()
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,6 +176,9 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                             color = if (net >= 0) Good else TextMain)
                         Text(shortTxid(m.txid) + "  ·  " + m.jarNets.keys.sorted().joinToString(", ") { com.kilombino.kilowallet.app.i18n.I18n.keep(JoinMarket.JARS[it]) },
                             style = MaterialTheme.typography.bodySmall, color = TextFaint)
+                        MovementChips(com.kilombino.kilowallet.core.wallet.MovementTags.classify(
+                            com.kilombino.kilowallet.core.wallet.TxConf(m.txid, m.confirmations, m.pending, m.net, coinbase = m.coinbase, foreignOuts = m.foreignOuts),
+                            com.kilombino.kilowallet.core.wallet.MovementTags.JAM, tagSources), accent)
                     }
                     Text(if (m.pending) "in mempool · 0 conf" else "${m.confirmations} conf", style = MaterialTheme.typography.bodySmall,
                         color = if (m.pending) Warn else TextSoft)

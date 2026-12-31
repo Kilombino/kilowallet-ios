@@ -173,6 +173,9 @@ class PoolsModel(
 
     private fun publish() {
         _state.update { it.copy(rounds = sessions.values.map { s -> s.state }.sortedByDescending { s -> s.created }, rev = it.rev + 1) }
+        // 1.8.9: the rounds' transactions, kept for the movement chips (POOL) after a round is removed.
+        runCatching { com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.POOL,
+            sessions.values.mapNotNull { it.state.txid }) }
     }
 
     /** The equal outputs of rounds that went out, kept for good: a coin from a pool is marked as such. */

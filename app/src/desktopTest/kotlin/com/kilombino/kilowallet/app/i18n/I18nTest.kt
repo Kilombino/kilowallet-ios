@@ -159,6 +159,8 @@ class I18nTest {
 
     /** Not shown, or the same in every language: demo and preference keys, units, numbers, names. */
     private val neutral = listOf(
+        // 1.8.9: the movement chips' preference keys, never shown.
+        "movetags.12",
         // 1.8.1: the keys of SpendGuard (one spend of each kind at a time), never shown.
         "ark-spend", "ln-close", "ln-inbound", "ln-open", "ln-recover", "ln-sendcoins", "ln-bridge",
         // 1.8.0: the node guide's drawn pages (the node's own English labels and sample values) and the fee unit.

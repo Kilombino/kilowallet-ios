@@ -54,6 +54,7 @@ class JamModel(
         job?.cancel()
         prefs.put(KEY_EXPORT, null)
         BalanceWatch.forget(prefs, "JAM")
+        com.kilombino.kilowallet.core.wallet.MovementTags.OwnIndex.forget(com.kilombino.kilowallet.core.wallet.MovementTags.JAM)
         _state.value = Ui()
     }
 
@@ -84,6 +85,9 @@ class JamModel(
             if (top > usedTop(prefs, e.xpubs[k.first], k.second)) prefs.put(usedKey(e.xpubs[k.first], k.second), top.toString())
         }
         BalanceWatch.rememberEntries(prefs, "JAM", look.rows.filter { it.isUsed }.map { BalanceWatch.Entry(it.scriptHash, it.confirmed, it.unconfirmed) })
+        // 1.8.9: what the JoinMarket wallet owns, for the other wallets' movement chips (MovementTags).
+        com.kilombino.kilowallet.core.wallet.MovementTags.OwnIndex.save(com.kilombino.kilowallet.core.wallet.MovementTags.JAM,
+            look.rows.map { it.scriptHash }, look.movements.map { it.txid to it.net })
     }
 
     /** Screenshot runs: a made-up wallet (two jars with coins, a locked bond, a round as a maker). */
