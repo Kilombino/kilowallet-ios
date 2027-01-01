@@ -81,7 +81,11 @@ class RobloBridge(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val lock = Mutex()
     private var inFlight = 0
+    /** The open WebSockets by the page's connection id (Roblosats 0.9.19: one native socket per connection, not per URL). */
     private val sockets = MutableStateFlow<Map<String, Socket>>(emptyMap())
+    /** Connection ids being opened now, and those the page closed (closeWS) before they were open. */
+    private val opening = MutableStateFlow<Set<String>>(emptySet())
+    private val cancelled = MutableStateFlow<Set<String>>(emptySet())
     @kotlin.concurrent.Volatile private var closed = false
 
     init {
@@ -143,7 +147,8 @@ class RobloBridge(
             "getBinary" -> getBinary(s(0), s(1))
             "sendText" -> sendText(s(0), s(1), s(2), s(3), s(4))
             "openWS" -> openWS(s(0), s(1))
-            "sendWsMessage" -> sendWsMessage(s(0), s(1), s(2))
+            "sendWsMessage" -> sendWsMessage(s(0), s(1))
+            "closeWS" -> closeWS(s(0))
             "walletPay" -> if ("walletPay" in features) walletPay(s(0), s(1), d(2), s(3), d(4)) else return false
             "walletPayInvoice" -> if ("walletPayInvoice" in features) walletPayInvoice(s(0), s(1), s(2)) else return false
             "walletAddress" -> if ("walletAddress" in features) walletAddress(s(0), s(1), s(2)) else return false
@@ -276,57 +281,93 @@ class RobloBridge(
 
     // ---------------------------------------------------------------- WebSocket
 
-    private fun openWS(uuid: String, path: String) {
-        if (!validUuid(uuid)) return
+    /**
+     * The WebSocket protocol of the Roblosats client since 0.9.19 (roblosats a8cdecdf, as RoboSats
+     * 98766cdb): the page opens each connection with a fresh [connectionId] (a UUID, also the id of
+     * the promise answered once it is open); messages, closes and failures are reported with that id,
+     * so two sockets to the same relay never step on each other and a late event of an old socket
+     * can't reach the new one.
+     */
+    private fun openWS(connectionId: String, path: String) {
+        if (!validUuid(connectionId)) return
         val target = net.rewrite(path)
         val route = net.route(target, RobloNet.isolationKey(target, emptyMap()))
-        if (route is RobloNet.Route.Refused) { reject(uuid, "Invalid URL"); return }
-        if (synchronizedSize() >= MAX_SOCKETS) { reject(uuid, "Too many connections"); return }
+        if (route is RobloNet.Route.Refused) { reject(connectionId, "Invalid URL"); return }
+        if (connectionId in sockets.value || connectionId in opening.value) { reject(connectionId, "Connection id in use"); return }
+        if (sockets.value.size + opening.value.size >= MAX_SOCKETS) { reject(connectionId, "Too many connections"); return }
+        opening.update { it + connectionId }
         scope.launch {
             var me: Socket? = null
             try {
                 val (port, iso) = socks(route)
                 val s = transport.openWs(target, port, iso,
-                    onText = { m -> if (current(path) === me) onWs("onWSMessage", path, m) },
+                    onText = { m -> if (current(connectionId) === me) onWs("onWSMessage", connectionId, m) },
                     onClosed = { err ->
-                        // Only the socket still current for its address removes itself and tells the page
-                        // (the client reconnects to the same address; an old one closing late must not drop the live one).
-                        if (removeIf(path, me)) onWs(if (err != null) "onWsError" else "onWsClose", path, null)
+                        // Only the socket still current for its id removes itself and tells the page.
+                        if (removeIf(connectionId, me)) onWs(if (err != null) "onWsError" else "onWsClose", connectionId, null)
                     }) ?: error("WebSocket did not open")
                 me = s
-                if (closed) { s.close(); return@launch }
-                put(path, s)?.takeIf { it !== s }?.close()
+                val dropped = connectionId in cancelled.value
+                if (closed || dropped) { s.close(); return@launch }
+                put(connectionId, s)?.takeIf { it !== s }?.close()
                 host.log("WS ${RobloNet.parse(path)?.host} ${if (route is RobloNet.Route.Tor) "tor" else "direct"} open")
-                resolve(uuid, path)
+                resolve(connectionId, connectionId)
             } catch (e: Throwable) {
                 host.log("WebSocket failed: ${e.message}")
-                reject(uuid, "false")
+                reject(connectionId, "false")
+            } finally {
+                opening.update { it - connectionId }
+                cancelled.update { it - connectionId }
             }
         }
     }
 
-    private fun sendWsMessage(uuid: String, path: String, message: String) {
-        if (!validUuid(uuid)) return
-        val s = current(path)
-        if (s == null) { reject(uuid, "Error sending WebSocket message"); return }
-        scope.launch { if (s.send(message)) resolve(uuid, "true") else reject(uuid, "Error sending WebSocket message") }
+    /**
+     * Sends [message] on the connection [connectionId]. The client's sendWsMessage(connectionId,
+     * message) answers true/false synchronously on Android (false: no socket for that id, so the
+     * page closes its connection and the pool reconnects). A WKWebView message handler can't answer
+     * synchronously, so on iPhone the call returns undefined (the page treats only `=== false` as
+     * closed) and the same thing is said asynchronously instead: no socket for the id, or a send that
+     * failed, reports onWsClose / onWsError for that id, which closes the page's connection.
+     */
+    private fun sendWsMessage(connectionId: String, message: String) {
+        if (!validUuid(connectionId)) return
+        val s = current(connectionId)
+        if (s == null) { if (connectionId !in opening.value) onWs("onWsClose", connectionId, null); return }
+        scope.launch {
+            if (!s.send(message) && removeIf(connectionId, s)) {
+                runCatching { s.close() }
+                onWs("onWsError", connectionId, null)
+            }
+        }
     }
 
-    private fun synchronizedSize() = sockets.value.size
-    private fun current(p: String) = sockets.value[p]
-    private fun put(p: String, s: Socket): Socket? {
+    /** The page closed its connection [connectionId]: its native socket closes too (nothing is reported back). */
+    private fun closeWS(connectionId: String) {
+        if (!validUuid(connectionId)) return
+        var s: Socket? = null
+        sockets.update { m -> s = m[connectionId]; m - connectionId }
+        if (s != null) { runCatching { s?.close() }; return }
+        // Still opening: it is closed as soon as it opens.
+        if (connectionId in opening.value) cancelled.update { if (it.size < MAX_SOCKETS * 2) it + connectionId else it }
+    }
+
+    private fun current(id: String) = sockets.value[id]
+    private fun put(id: String, s: Socket): Socket? {
         var old: Socket? = null
-        sockets.update { m -> old = m[p]; m + (p to s) }
+        sockets.update { m -> old = m[id]; m + (id to s) }
         return old
     }
-    private fun removeIf(p: String, s: Socket?): Boolean {
+    private fun removeIf(id: String, s: Socket?): Boolean {
         var removed = false
-        sockets.update { m -> if (s != null && m[p] === s) { removed = true; m - p } else { removed = false; m } }
+        sockets.update { m -> if (s != null && m[id] === s) { removed = true; m - id } else { removed = false; m } }
         return removed
     }
 
-    private fun onWs(fn: String, path: String, message: String?) {
-        val args = if (message == null) "'${encodeForJavaScript(path)}'" else "'${encodeForJavaScript(path)}', '${encodeForJavaScript(message)}'"
+    /** [connectionId] is always a checked UUID here: nothing of the page's but the id goes back into the script. */
+    private fun onWs(fn: String, connectionId: String, message: String?) {
+        if (!validUuid(connectionId) || closed) return
+        val args = if (message == null) "'$connectionId'" else "'$connectionId', '${encodeForJavaScript(message)}'"
         host.evaluate("window.AndroidRobosats && window.AndroidRobosats.$fn($args)")
     }
 
@@ -359,7 +400,7 @@ class RobloBridge(
         val WALLET_FEATURES = listOf("walletPay", "walletPayInvoice", "walletAddress", "walletInvoice")
         val ASYNC = listOf("generateRoboname", "generateRobohash", "copyToClipboard", "shareText", "keepScreenOn", "getTorStatus",
             "getRecentLogs", "restart", "getEncryptedStorage", "setEncryptedStorage", "deleteEncryptedStorage", "sendRequest", "sendBinary",
-            "getBinary", "sendText", "openWS", "sendWsMessage")
+            "getBinary", "sendText", "openWS", "sendWsMessage", "closeWS")
         const val MAX_IN_FLIGHT = 48
         const val MAX_SOCKETS = 32
         const val MAX_TEXT = 1_000_000

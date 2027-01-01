@@ -42,19 +42,21 @@ class RobloBridgeTest {
     private class T : RobloBridge.Transport {
         val seen = ArrayList<Triple<String, Int, String?>>()
         var sock: FakeSock? = null
+        val socks = ArrayList<FakeSock>()
         override suspend fun torPort() = 9050
         override fun exchange(u: RobloNet.Url, socksPort: Int, isolation: String?, request: ByteArray): ByteArray {
             seen.add(Triple(request.decodeToString().substringBefore("\r\n"), socksPort, isolation))
             return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"book\":[]}".encodeToByteArray()
         }
         override fun openWs(url: String, socksPort: Int, isolation: String?, onText: (String) -> Unit, onClosed: (String?) -> Unit): RobloBridge.Socket =
-            FakeSock(onText, onClosed).also { sock = it }
+            FakeSock(onText, onClosed).also { sock = it; socks.add(it) }
     }
 
     private class FakeSock(val onText: (String) -> Unit, val onClosed: (String?) -> Unit) : RobloBridge.Socket {
         val sent = ArrayList<String>()
+        var closedCount = 0
         override fun send(text: String): Boolean { sent.add(text); return true }
-        override fun close() { onClosed(null) }
+        override fun close() { closedCount++; onClosed(null) }
     }
 
     private fun bridge(h: H = H(), t: T = T()) = RobloBridge(h, RobloStore(Kv(), RobloStore.XSealer { ByteArray(32) { 1 } }), RobloNet({ false }), t)
@@ -101,17 +103,54 @@ class RobloBridgeTest {
         Unit
     }
 
-    @Test fun webSocketMessagesAndClose() = runBlocking {
+    /** Roblosats 0.9.19's protocol: one native socket per connection id, not per URL. */
+    @Test fun webSocketsByConnectionId() = runBlocking {
         val h = H(); val t = T(); val b = bridge(h, t)
-        b.dispatch("""{"m":"openWS","a":["$U","ws://abc.onion/ws/chat/1/?token_sha256_hex=ff"]}""")
-        waitFor(h, "onResolvePromise('$U', 'ws://abc.onion/ws/chat/1/?token_sha256_hex=ff')")
-        t.sock!!.onText("{\"message\":\"hi\"}")
-        waitFor(h, "onWSMessage('ws://abc.onion/ws/chat/1/?token_sha256_hex=ff', '{\\\"message\\\":\\\"hi\\\"}')")
-        b.dispatch("""{"m":"sendWsMessage","a":["$U","ws://abc.onion/ws/chat/1/?token_sha256_hex=ff","x"]}""")
-        waitFor(h, "onResolvePromise('$U', 'true')")
-        assertEquals(listOf("x"), t.sock!!.sent)
+        val u1 = U; val u2 = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+        val url = "ws://abc.onion/ws/chat/1/?token_sha256_hex=ff"
+        // two sockets to the same URL
+        assertTrue(b.dispatch("""{"m":"openWS","a":["$u1","$url"]}"""))
+        waitFor(h, "onResolvePromise('$u1', '$u1')")
+        val s1 = t.socks.last()
+        b.dispatch("""{"m":"openWS","a":["$u2","$url"]}""")
+        waitFor(h, "onResolvePromise('$u2', '$u2')")
+        val s2 = t.socks.last()
+        assertTrue(s1 !== s2)
+        // messages go to each id
+        s1.onText("{\"message\":\"hi\"}")
+        waitFor(h, "onWSMessage('$u1', '{\\\"message\\\":\\\"hi\\\"}')")
+        s2.onText("two")
+        waitFor(h, "onWSMessage('$u2', 'two')")
+        // a send with two arguments goes on that id's socket only
+        b.dispatch("""{"m":"sendWsMessage","a":["$u2","x"]}""")
+        repeat(100) { if (s2.sent.isEmpty()) delay(10) }
+        assertEquals(listOf("x"), s2.sent)
+        assertTrue(s1.sent.isEmpty())
+        // closeWS closes only that one, and says nothing back
+        val before = h.all().size
+        b.dispatch("""{"m":"closeWS","a":["$u1"]}""")
+        assertEquals(1, s1.closedCount)
+        assertEquals(0, s2.closedCount)
+        assertTrue(h.all().drop(before).none { "onWsClose" in it || "onWsError" in it }, h.all().toString())
+        // a send to a closed id says so (iPhone: asynchronously, as onWsClose, instead of false)
+        b.dispatch("""{"m":"sendWsMessage","a":["$u1","y"]}""")
+        waitFor(h, "onWsClose('$u1')")
+        assertTrue(s1.sent.isEmpty())
+        // a failure after open is reported with the id; a late event of the old socket never reaches the page
+        s2.onClosed("reset")
+        waitFor(h, "onWsError('$u2')")
+        s1.onText("late")
+        delay(50)
+        assertTrue(h.all().none { "'late'" in it })
+        // ids that are not UUIDs never get into the script
+        b.dispatch("""{"m":"openWS","a":["');alert(1);//","$url"]}""")
+        b.dispatch("""{"m":"closeWS","a":["');alert(1);//"]}""")
+        assertTrue(h.all().none { "alert" in it })
+        assertTrue("'closeWS'" in b.script())
+        b.dispatch("""{"m":"openWS","a":["$u1","$url"]}""")
+        waitFor(h, "onResolvePromise('$u1', '$u1')")
         b.dropConnections()
-        waitFor(h, "onWsClose(")
+        waitFor(h, "onWsClose('$u1')")
         Unit
     }
 
