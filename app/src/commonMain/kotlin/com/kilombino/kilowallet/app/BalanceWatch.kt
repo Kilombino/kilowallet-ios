@@ -4,6 +4,8 @@ import com.kilombino.kilowallet.core.chain.ElectrumClient
 import com.kilombino.kilowallet.core.chain.NodeEndpoint
 import com.kilombino.kilowallet.core.tor.Tor
 import com.kilombino.kilowallet.core.wallet.AddressRow
+import com.kilombino.kilowallet.core.wallet.MovementTags
+import com.kilombino.kilowallet.core.wallet.TxConf
 import com.kilombino.kilowallet.core.wallet.formatSats
 
 /**
@@ -18,6 +20,49 @@ import com.kilombino.kilowallet.core.wallet.formatSats
  * Tor doesn't come up in a background refresh's half minute, and nothing goes without it.
  */
 object BalanceWatch {
+    /**
+     * 1.8.12b (Android's BalanceWatch.evaluate, Kilombino TG 20349): a send's notification says how and
+     * where it went with the movement chips' words (the way, then where), from what this phone already
+     * knows (MovementTags). [txid] is the send's transaction when the look found it (its change back to
+     * this wallet); without it, nothing is added.
+     *
+     * Never a destination that was not found out: the background look knows neither the fee nor the
+     * outputs, so it can't tell a send from a move between the wallet's own addresses. Without [fee] or
+     * [foreignOuts], only what the phone's records say is kept: the way (POOL, JOINBLAKET), a kept
+     * destination of a pool round or JoinBlaket payment, LIGHTNING or ARK by their own records, and
+     * another wallet of the phone that saw it come in. A guessed EXTERNAL or SELF is left out; with the
+     * data, the chips as on the card (SELF when only the fee left).
+     */
+    fun sendWay(txid: String?, sats: Long, kind: String, src: MovementTags.Sources,
+                fee: Long? = null, foreignOuts: List<String>? = null): String {
+        val id = txid ?: return ""
+        val tags = MovementTags.classify(TxConf(id, 0, true, -sats, fee = fee, foreignOuts = foreignOuts), kind, src)
+        val known = if (fee != null || foreignOuts != null) tags else {
+            val shared = id in src.pools || id in src.joinblaket
+            val keptDest = shared && !src.dests[id].isNullOrEmpty()
+            tags.filter { t ->
+                when (t) {
+                    MovementTags.POOL, MovementTags.JB -> true
+                    MovementTags.LIGHTNING -> id in src.lightning || keptDest
+                    MovementTags.ARK -> id in src.ark
+                    MovementTags.HOT, MovementTags.WATCH -> true   // its own index saw this transaction, or the kept destination is it
+                    MovementTags.EXTERNAL -> keptDest               // the kept destination is outside the phone
+                    else -> false                                   // SELF, MINING: not known from here
+                }
+            }
+        }
+        return known.joinToString("") { " · " + MovementTags.label(it) }
+    }
+
+    /**
+     * 1.8.12b: money in that another wallet of this phone (HOT or WATCH) sent is told once, by the
+     * wallet that sent it, not again as "received" here: every one of [txids] is a send of it.
+     */
+    fun fromThePhone(txids: List<String>, kind: String, src: MovementTags.Sources): Boolean =
+        txids.isNotEmpty() && txids.all { id ->
+            listOf(MovementTags.HOT, MovementTags.WATCH).any { w -> w != kind && (src.ownTxs[w]?.get(id) ?: 0L) < 0 }
+        }
+
     const val KEY_ON = "watch.notify"
     private const val KEY_LIST = "watch.list."
 
@@ -63,14 +108,19 @@ object BalanceWatch {
      * What changed between [old] and [now] (scripthash → confirmed, unconfirmed), in the words of
      * Android's notifications. Empty when nothing did.
      */
-    fun changes(old: List<Entry>, now: Map<String, Pair<Long, Long>>): List<String> {
+    fun changes(old: List<Entry>, now: Map<String, Pair<Long, Long>>,
+                /** 1.8.12b: the way and where a send of [sats] went, in the movement chips' words (empty when not known). */
+                way: (sats: Long) -> String = { "" },
+                /** 1.8.12b: the money in was sent by another wallet of this phone (it says so itself). */
+                fromThePhone: Boolean = false): List<String> {
         val oc = old.sumOf { it.c }; val ou = old.sumOf { it.u }
         val nc = old.sumOf { now[it.s]?.first ?: it.c }; val nu = old.sumOf { now[it.s]?.second ?: it.u }
         val before = oc + ou; val after = nc + nu
         return when {
+            after > before && fromThePhone -> emptyList()
             after > before && nu > ou -> listOf("New incoming payment in the mempool: +${formatSats(after - before)} sats")
             after > before -> listOf("Received: +${formatSats(after - before)} sats (confirmed)")
-            after < before -> listOf("Sent: −${formatSats(before - after)} sats")
+            after < before -> listOf("Sent: −${formatSats(before - after)} sats" + way(before - after))
             nc > oc -> listOf("Confirmed: ${formatSats(nc - oc)} sats")
             else -> emptyList()
         }
@@ -89,6 +139,12 @@ object BalanceWatch {
         if (com.kilombino.kilowallet.core.chain.electrumViaTor(endpoint.host, Tor.electrum)) return emptyList()
         val out = ArrayList<String>()
         val client = ElectrumClient(endpoint, p.get("pin.${endpoint.host}:${endpoint.port}"), platform.transports)
+        // The movement chips' records (MovementTags), read from the same settings as the app's.
+        if (MovementTags.store == null) MovementTags.store = object : MovementTags.Store {
+            override fun get(key: String): String? = p.get("movetags.$key")
+            override fun put(key: String, value: String?) = p.put("movetags.$key", value)
+        }
+        val sources by lazy { runCatching { MovementTags.gather() }.getOrDefault(MovementTags.Sources()) }
         try {
             client.connect()
             for (kind in listOf("HOT", "WATCH", "JAM")) {
@@ -98,7 +154,14 @@ object BalanceWatch {
                     val u = coins.getOrNull(i).orEmpty()
                     e.s to (u.filter { it.height > 0 }.sumOf { it.value } to u.filter { it.height <= 0 }.sumOf { it.value })
                 }.toMap()
-                out += changes(old, now).map { if (kind == "JAM") "JoinMarket · $it" else it }
+                // The transactions behind what came in since the last look: the coins of the addresses that gained.
+                val gained = old.indices.filter { i -> (now[old[i].s]?.let { it.first + it.second } ?: 0) > old[i].c + old[i].u }
+                    .flatMap { i -> coins.getOrNull(i).orEmpty() }
+                val newTxids = (gained.filter { it.height <= 0 }.ifEmpty { gained }).map { it.txid }.distinct()
+                out += changes(old, now,
+                    way = { sats -> sendWay(newTxids.firstOrNull(), sats, kind, sources) },
+                    fromThePhone = fromThePhone(newTxids, kind, sources),
+                ).map { if (kind == "JAM") "JoinMarket · $it" else it }
                 p.put(KEY_LIST + kind, encode(old.map { Entry(it.s, now[it.s]!!.first, now[it.s]!!.second) }))
             }
             // The JoinMarket wallet's fidelity bonds: a warning 7 days before one unlocks, when it unlocks, when it stops counting.

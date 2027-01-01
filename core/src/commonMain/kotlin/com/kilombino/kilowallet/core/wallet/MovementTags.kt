@@ -41,13 +41,18 @@ object MovementTags {
     )
 
     /**
-     * The chips of [t], seen from the wallet [self] (HOT, WATCH or JAM). Order: where it went or
-     * came from, then the way (POOL, JB). Empty when the amount is unknown.
+     * The chips of [t], seen from the wallet [self] (HOT, WATCH or JAM). Order (1.8.12b): the way
+     * (POOL, JB), then where it went or came from; never JAM. Empty when the amount is unknown.
      */
     fun classify(t: TxConf, self: String, src: Sources): List<String> {
         val a = t.amount ?: return emptyList()
         val out = LinkedHashSet<String>()
-        val others = src.ownScripts.filterKeys { it != self }
+        // 1.8.12b (Kilombino TG 20349): never a JAM chip. The JoinMarket wallet watched here is the one
+        // JoinBlaket runs on, and its addresses showed up where they mean nothing to the HOT wallet (its
+        // maker outputs in the HOT wallet's own JoinBlaket payments, a round's outputs): it counts as
+        // outside the phone's wallets (EXTERNAL), like any other wallet.
+        val others = src.ownScripts.filterKeys { it != self && it != JAM }
+        val ownTxs = src.ownTxs.filterKeys { it != self && it != JAM }
         val mine = src.ownScripts[self].orEmpty()
         val viaPool = t.txid in src.pools
         val viaJb = t.txid in src.joinblaket
@@ -81,7 +86,7 @@ object MovementTags {
                     }
                 } else {
                     // Outputs not known: the same transaction seen as money in by another wallet of the phone.
-                    src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) > 0) out += w }
+                    ownTxs.forEach { (w, m) -> if ((m[t.txid] ?: 0) > 0) out += w }
                     external = out.isEmpty()
                 }
                 // A pool's or a JoinBlaket payment's other outputs are the other people's, not a
@@ -98,19 +103,19 @@ object MovementTags {
                 t.coinbase -> out += MINING
                 // 1.8.12: POOL is the way chip: the wallet of the phone that paid into the round if there
                 // is one, nothing more otherwise (no "POOL POOL").
-                viaPool -> src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
+                viaPool -> ownTxs.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
                 t.txid in src.lightning -> out += LIGHTNING
                 t.txid in src.ark -> out += ARK
                 else -> {
-                    src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
+                    ownTxs.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
                     // 1.8.10: a JoinBlaket payment into this wallet from outside the phone: someone else paid through it.
                     if (out.isEmpty()) out += EXTERNAL
                 }
             }
         }
-        if (viaPool) out += POOL
-        if (viaJb) out += JB
-        return out.toList()
+        // 1.8.12b: the way first (POOL / JOINBLAKET), then where it went or came from.
+        val way = listOfNotNull(POOL.takeIf { viaPool }, JB.takeIf { viaJb })
+        return way + out.filter { it != JAM && it !in way }
     }
 
     /**
@@ -128,7 +133,7 @@ object MovementTags {
             "openchannel" in l || "closechannel" in l || "close" in l || "sweep" in l -> out += SELF
             else -> {
                 // The same transaction the other way round in another wallet of the phone.
-                src.ownTxs.forEach { (w, m) -> val o = m[txid] ?: 0; if ((sats > 0 && o < 0) || (sats < 0 && o > 0)) out += w }
+                src.ownTxs.filterKeys { it != JAM }.forEach { (w, m) -> val o = m[txid] ?: 0; if ((sats > 0 && o < 0) || (sats < 0 && o > 0)) out += w }
                 if (out.isEmpty()) when {
                     txid in src.ark -> out += ARK
                     sats > 0 && viaPool -> {} // the way chip (POOL) says it
@@ -136,9 +141,9 @@ object MovementTags {
                 }
             }
         }
-        if (viaPool) out += POOL
-        if (viaJb) out += JB
-        return out.toList()
+        // 1.8.12b: the way first (POOL / JOINBLAKET), then where it went or came from.
+        val way = listOfNotNull(POOL.takeIf { viaPool }, JB.takeIf { viaJb })
+        return way + out.filter { it != JAM && it !in way }
     }
 
     /**
@@ -148,8 +153,9 @@ object MovementTags {
      */
     fun lightningPayment(hash: String?, src: Sources, swapTo: Map<String, String> = emptyMap()): List<String> {
         val sh = hash?.let { swapTo[it] }
-        val dest = sh?.let { s -> src.ownScripts.entries.firstOrNull { s in it.value }?.key } ?: EXTERNAL
-        return listOf(dest, LIGHTNING)
+        val dest = sh?.let { s -> src.ownScripts.filterKeys { it != JAM }.entries.firstOrNull { s in it.value }?.key } ?: EXTERNAL
+        // 1.8.12b: the way (LIGHTNING) first, then where it went.
+        return listOf(LIGHTNING, dest)
     }
 
     /**

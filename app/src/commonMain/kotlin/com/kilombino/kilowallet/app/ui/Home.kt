@@ -302,7 +302,9 @@ private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, t
     // Each movement its own small card, with ↙ in / ↗ out (1.7.7); 1.8.10: the card shared with the Lightning lists.
     val a = tx.amount
     // A send: what went to the recipient with the fee apart (the total alone looked as if all of it was sent).
-    MovementCard(a?.let { it >= 0 }, Purple, if (hidden) MASK else movementAmount(tx) { formatSats(it) } ?: "? sats",
+    // 1.8.12b (Kilombino TG 20349): a move between this wallet's own addresses (only the fee left it,
+    // SELF) shows the green incoming arrow: nothing went to anyone else.
+    MovementCard(a?.let { it >= 0 || tx.sent == 0L }, Purple, if (hidden) MASK else movementAmount(tx) { formatSats(it) } ?: "? sats",
         if (a != null && a > 0) Good else TextMain,
         listOfNotNull(shortTxid(tx.txid) to TextFaint, immature?.let { it to Warn }), tags, onClick) {
         if (canReplace) {
