@@ -44,8 +44,9 @@ class MovementTagsTest {
 
     @Test fun poolsAndJoinBlaketSayTheWayNotTheOtherPeople() {
         // iOS: a send through a pool says POOL (Android's CJ chip is never shown here).
-        assertEquals(listOf(POOL), MovementTags.classify(send(id('c'), listOf("p1", "p2")), HOT, src))
-        assertEquals(listOf(JB), MovementTags.classify(send(id('d'), listOf("m1", "m2")), HOT, src))
+        // 1.8.12: always a destination too (no destination kept, more than the fee left: EXTERNAL)
+        assertEquals(listOf(EXTERNAL, POOL), MovementTags.classify(send(id('c'), listOf("p1", "p2")), HOT, src))
+        assertEquals(listOf(EXTERNAL, JB), MovementTags.classify(send(id('d'), listOf("m1", "m2")), HOT, src))
         assertEquals(listOf(WATCH, POOL), MovementTags.classify(send(id('c'), listOf("p1", "w1")), HOT, src))
     }
 
@@ -129,6 +130,44 @@ class MovementTagsTest {
         MovementTags.store = null
         MovementTags.Registry.markDest(id('f'), listOf("s6"))
         assertTrue(MovementTags.Registry.dests().isEmpty())
+    }
+
+    /** 1.8.12 (Android's poolAndJoinBlaketChipsAndAlwaysADestination, POOL as the way here): Kilombino TG 20335. */
+    @Test fun poolAndJoinBlaketChipsAndAlwaysADestination() {
+        assertEquals("POOL", MovementTags.label(POOL))
+        assertEquals("JOINBLAKET", MovementTags.label(JB))
+        assertEquals("EXTERNAL", MovementTags.label(EXTERNAL))
+        assertEquals(0xFF278BF5, MovementTags.colorOf(POOL))   // Kilojoin's blue
+        assertEquals(0xFF34D399, MovementTags.colorOf(JB))     // JoinBlaket's green
+        assertEquals(0xFF2EC4B6, MovementTags.colorOf(JAM))
+        assertEquals(0xFFF5B83D, MovementTags.colorOf(LIGHTNING))
+        assertEquals(0xFFF7931A, MovementTags.colorOf(HOT))
+        assertEquals(0xFFB39DDB, MovementTags.colorOf(WATCH))
+        assertEquals(0xFFE5484D, MovementTags.colorOf(ARK))
+        assertEquals(0xFFFFC53D, MovementTags.colorOf(MINING))
+        assertEquals(0xFFE4EAF4, MovementTags.colorOf(SELF))
+        assertEquals(0xFFA7B4C8, MovementTags.colorOf(EXTERNAL))
+        // every chip its own colour
+        val all = listOf(HOT, WATCH, JAM, SELF, EXTERNAL, LIGHTNING, ARK, MINING, POOL, JB)
+        assertEquals(all.size, all.map(MovementTags::colorOf).toSet().size)
+        // a pool that only cost the fee (its equal outputs came back): SELF + POOL, even with no destination kept
+        val feeOnly = TxConf(id('c'), 3, false, -1_200, fee = 1_200, foreignOuts = listOf("p1", "p2"))
+        assertEquals(listOf(SELF, POOL), MovementTags.classify(feeOnly, HOT, src))
+        // what Kilombino saw: a round from HOT into the JM wallet
+        val toJam = src.copy(dests = mapOf(id('c') to setOf("j1")))
+        assertEquals(listOf(JAM, POOL), MovementTags.classify(send(id('c'), listOf("p1")), HOT, toJam))
+        assertEquals(listOf("JAM", "POOL"), MovementTags.classify(send(id('c'), listOf("p1")), HOT, toJam).map(MovementTags::label))
+        // JoinBlaket in full
+        assertEquals(listOf("EXTERNAL", "JOINBLAKET"), MovementTags.classify(send(id('d'), listOf("m1")), HOT, src).map(MovementTags::label))
+        // a pool's output paid for by another wallet of the phone says that wallet, and POOL (never POOL POOL)
+        val fromJam = src.copy(ownTxs = mapOf(JAM to mapOf(id('c') to -50_000L)))
+        assertEquals(listOf(JAM, POOL), MovementTags.classify(recv(id('c')), HOT, fromJam))
+        assertEquals(listOf(POOL), MovementTags.classify(recv(id('c')), HOT, src))
+        // no send of the HOT wallet is left without a destination chip
+        for (t in listOf(send(id('c'), listOf("p1")), send(id('d'), listOf("m1")), send(id('d'), null), feeOnly)) {
+            val tags = MovementTags.classify(t, HOT, src)
+            assertTrue(tags.any { it != POOL && it != JB }, tags.toString())
+        }
     }
 
     @Test fun moneyInSaysWhereItCameFrom() {

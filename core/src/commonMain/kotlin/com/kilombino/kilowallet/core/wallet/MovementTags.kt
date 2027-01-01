@@ -87,12 +87,18 @@ object MovementTags {
                 // A pool's or a JoinBlaket payment's other outputs are the other people's, not a
                 // recipient: POOL / JB says it; a Lightning or Ark transaction pays the node or Ark.
                 if (external && !shared && LIGHTNING !in out && ARK !in out) out += EXTERNAL
+                // 1.8.12 (Kilombino TG 20335): a pool round or JoinBlaket payment whose destination was
+                // never kept (made before 1.8.10) still says where it went: nothing left the wallet but
+                // the fee, so back to itself (SELF); otherwise out of the phone (EXTERNAL).
+                if (shared && out.isEmpty()) out += if (t.sent == 0L) SELF else EXTERNAL
             }
         } else {
             // Money in: who it came from.
             when {
                 t.coinbase -> out += MINING
-                viaPool -> out += POOL
+                // 1.8.12: POOL is the way chip: the wallet of the phone that paid into the round if there
+                // is one, nothing more otherwise (no "POOL POOL").
+                viaPool -> src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
                 t.txid in src.lightning -> out += LIGHTNING
                 t.txid in src.ark -> out += ARK
                 else -> {
@@ -125,7 +131,7 @@ object MovementTags {
                 src.ownTxs.forEach { (w, m) -> val o = m[txid] ?: 0; if ((sats > 0 && o < 0) || (sats < 0 && o > 0)) out += w }
                 if (out.isEmpty()) when {
                     txid in src.ark -> out += ARK
-                    sats > 0 && viaPool -> out += POOL
+                    sats > 0 && viaPool -> {} // the way chip (POOL) says it
                     else -> out += EXTERNAL
                 }
             }
@@ -144,6 +150,26 @@ object MovementTags {
         val sh = hash?.let { swapTo[it] }
         val dest = sh?.let { s -> src.ownScripts.entries.firstOrNull { s in it.value }?.key } ?: EXTERNAL
         return listOf(dest, LIGHTNING)
+    }
+
+    /**
+     * The chip's words (English; the screen translates MINING, SELF, EXTERNAL and POOL). 1.8.12
+     * (Kilombino TG 20335): JoinBlaket in full, JOINBLAKET (a name: never translated).
+     */
+    fun label(tag: String): String = when (tag) { JB -> "JOINBLAKET"; else -> tag }
+
+    /** 1.8.12: each chip in the colour of what it names (ARGB), the same on every platform of the app. */
+    fun colorOf(tag: String): Long = when (tag) {
+        HOT -> 0xFFF7931A        // the hot wallet's orange
+        WATCH -> 0xFFB39DDB      // watch-only
+        JAM -> 0xFF2EC4B6        // JoinMarket's teal
+        LIGHTNING -> 0xFFF5B83D  // Lightning's gold
+        ARK -> 0xFFE5484D        // Ark's red
+        POOL -> 0xFF278BF5       // Kilojoin's blue
+        JB -> 0xFF34D399         // JoinBlaket's green
+        MINING -> 0xFFFFC53D
+        SELF -> 0xFFE4EAF4       // the text colour
+        else -> 0xFFA7B4C8       // EXTERNAL: the soft text colour
     }
 
     /** An address's Electrum script hash, or null when it can't be read. */

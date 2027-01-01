@@ -171,22 +171,27 @@ class PoolsModel(
     /** The rounds shown again now (after FREE MY COIN). */
     fun publishNow() = publish()
 
-    /** Rounds whose destination is already kept (MovementTags.Registry.markDest), once per run. */
+    /** Rounds already kept for the movement chips (MovementTags.Registry mark and markDest), once per run. */
     private val destMarked = HashSet<String>()
 
     private fun publish() {
         _state.update { it.copy(rounds = sessions.values.map { s -> s.state }.sortedByDescending { s -> s.created }, rev = it.rev + 1) }
-        // 1.8.9: the rounds' transactions, kept for the movement chips (POOL) after a round is removed.
-        runCatching { com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.POOL,
-            sessions.values.mapNotNull { it.state.txid }) }
-        // 1.8.10: and where each round paid (its equal outputs: this phone's wallets or a payment's recipients).
+        sessions.values.forEach { keepRound(it.state) }
+    }
+
+    /**
+     * 1.8.9: a round's transaction, kept for the movement chips (POOL) after the round is removed (the
+     * registry is this phone's record of its past rounds); 1.8.10: and where it paid (its equal outputs:
+     * this phone's wallets or a payment's recipients). 1.8.12 (Kilombino TG 20335): from the moment its
+     * txid is known (the session saves it), not only when the list is next drawn. Once per round and run.
+     */
+    private fun keepRound(st: PoolSession.State) {
+        val id = st.txid ?: return
+        if (!destMarked.add(id)) return
         runCatching {
-            sessions.values.forEach { se ->
-                val id = se.state.txid ?: return@forEach
-                if (!destMarked.add(id)) return@forEach
-                com.kilombino.kilowallet.core.wallet.MovementTags.Registry.markDest(id,
-                    se.state.mixScripts.map { com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(it) })
-            }
+            com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.POOL, listOf(id))
+            com.kilombino.kilowallet.core.wallet.MovementTags.Registry.markDest(id,
+                st.mixScripts.map { com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(it) })
         }
     }
 
@@ -258,6 +263,7 @@ class PoolsModel(
                 }
             }
             persist()
+            scope.launch { keepRound(state) }
         }
         // This phone's seats in the pool are one person: read from the map, never through a session's lock.
         override fun ownSeats(poolId: String): Set<String> =

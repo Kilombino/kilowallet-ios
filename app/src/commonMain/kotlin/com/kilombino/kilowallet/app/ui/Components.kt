@@ -111,7 +111,7 @@ fun DirectionBadge(incoming: Boolean, accent: Color) {
 
 /**
  * 1.8.9: a movement's chips ([com.kilombino.kilowallet.core.wallet.MovementTags]): where it went
- * or came from (HOT, WATCH, JAM, SELF, EXTERNAL, LIGHTNING, ARK, POOL, MINING) and the way (POOL, JB).
+ * or came from (HOT, WATCH, JAM, SELF, EXTERNAL, LIGHTNING, ARK, POOL, MINING) and the way (POOL, JOINBLAKET).
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -120,13 +120,10 @@ fun MovementChips(tags: List<String>, accent: Color) {
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         tags.forEach { t ->
-            val c = when (t) {
-                com.kilombino.kilowallet.core.wallet.MovementTags.EXTERNAL -> TextSoft
-                com.kilombino.kilowallet.core.wallet.MovementTags.MINING -> Warn
-                com.kilombino.kilowallet.core.wallet.MovementTags.POOL, com.kilombino.kilowallet.core.wallet.MovementTags.JB -> Good
-                else -> accent
-            }
-            Text(t, style = MaterialTheme.typography.labelSmall, color = c, maxLines = 1,
+            // 1.8.12 (Kilombino TG 20335): each chip in the colour of what it names, on one line always.
+            val c = Color(com.kilombino.kilowallet.core.wallet.MovementTags.colorOf(t))
+            Text(com.kilombino.kilowallet.core.wallet.MovementTags.label(t), style = MaterialTheme.typography.labelSmall, color = c,
+                maxLines = 1, softWrap = false,
                 modifier = Modifier.clip(PillShape).background(c.copy(alpha = 0.14f))
                     .border(1.dp, c.copy(alpha = 0.40f), PillShape).padding(horizontal = 7.dp, vertical = 1.dp))
         }
