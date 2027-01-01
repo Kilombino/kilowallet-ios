@@ -232,6 +232,9 @@ class LightningModel(private val platform: AppPlatform) {
         setPref("fund_addrs", list.takeLast(30).joinToString("\n"))
     }
 
+    /** 1.8.10: the FUND addresses this app showed (the last 30), for the movement chips. */
+    fun fundAddresses(): List<String> = (pref("fund_addrs") ?: "").lines().filter { it.isNotBlank() }
+
     /** Payments to the FUND addresses the explorer sees and the node does not yet. */
     @Volatile var incoming: List<Lnd.ChainTx> = emptyList()
         private set

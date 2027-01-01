@@ -1,5 +1,6 @@
 package com.kilombino.kilowallet.core.wallet
 
+import com.kilombino.kilowallet.core.crypto.Address
 import kotlin.concurrent.Volatile
 
 /**
@@ -33,6 +34,10 @@ object MovementTags {
         val pools: Set<String> = emptySet(),
         /** JoinBlaket CoinJoins this phone made. */
         val joinblaket: Set<String> = emptySet(),
+        /** 1.8.10: script hashes of the Lightning node's FUND addresses this app showed. */
+        val lightningScripts: Set<String> = emptySet(),
+        /** 1.8.10: per pool round or JoinBlaket payment this phone made, the script hashes it paid (its destination). */
+        val dests: Map<String, Set<String>> = emptyMap(),
     )
 
     /**
@@ -43,29 +48,46 @@ object MovementTags {
         val a = t.amount ?: return emptyList()
         val out = LinkedHashSet<String>()
         val others = src.ownScripts.filterKeys { it != self }
+        val mine = src.ownScripts[self].orEmpty()
         val viaPool = t.txid in src.pools
         val viaJb = t.txid in src.joinblaket
+        val shared = viaPool || viaJb
+        /** Which wallet of the phone (or the Lightning node) a script hash is, if any. */
+        fun ownerOf(sh: String): String? = when {
+            sh in mine -> SELF
+            sh in src.lightningScripts -> LIGHTNING
+            else -> others.entries.firstOrNull { sh in it.value }?.key
+        }
         if (a < 0) {
             // A send: where its outputs that are not ours went.
             if (t.txid in src.lightning) out += LIGHTNING
             if (t.txid in src.ark) out += ARK
-            val foreign = t.foreignOuts
-            var external = false
-            if (foreign != null) {
-                // Every output ours: moved within this wallet (a consolidation, a self-transfer).
-                if (foreign.isEmpty()) out += SELF
-                for (sh in foreign) {
-                    val owner = others.entries.firstOrNull { sh in it.value }?.key
-                    if (owner != null) out += owner else external = true
-                }
+            val dest = src.dests[t.txid]
+            if (shared && !dest.isNullOrEmpty()) {
+                // 1.8.10: a pool round or a JoinBlaket payment knows where it paid: that is its
+                // destination, the other outputs are the other people's.
+                for (sh in dest) out += ownerOf(sh) ?: EXTERNAL
+                // A destination of the phone beats "outside" when the node or Ark also saw it.
+                if (out.size > 1) out.remove(EXTERNAL)
             } else {
-                // Outputs not known: the same transaction seen as money in by another wallet of the phone.
-                src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) > 0) out += w }
-                external = out.isEmpty()
+                val foreign = t.foreignOuts
+                var external = false
+                if (foreign != null) {
+                    // Every output ours: moved within this wallet (a consolidation, a self-transfer).
+                    if (foreign.isEmpty()) out += SELF
+                    for (sh in foreign) {
+                        val owner = ownerOf(sh)?.takeIf { it != SELF }
+                        if (owner != null) out += owner else external = true
+                    }
+                } else {
+                    // Outputs not known: the same transaction seen as money in by another wallet of the phone.
+                    src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) > 0) out += w }
+                    external = out.isEmpty()
+                }
+                // A pool's or a JoinBlaket payment's other outputs are the other people's, not a
+                // recipient: POOL / JB says it; a Lightning or Ark transaction pays the node or Ark.
+                if (external && !shared && LIGHTNING !in out && ARK !in out) out += EXTERNAL
             }
-            // A pool's or a JoinBlaket payment's other outputs are the other people's, not a
-            // recipient: POOL / JB says it; a Lightning or Ark transaction pays the node or Ark.
-            if (external && !viaPool && !viaJb && LIGHTNING !in out && ARK !in out) out += EXTERNAL
         } else {
             // Money in: who it came from.
             when {
@@ -75,7 +97,8 @@ object MovementTags {
                 t.txid in src.ark -> out += ARK
                 else -> {
                     src.ownTxs.filterKeys { it != self }.forEach { (w, m) -> if ((m[t.txid] ?: 0) < 0) out += w }
-                    if (out.isEmpty() && !viaJb) out += EXTERNAL
+                    // 1.8.10: a JoinBlaket payment into this wallet from outside the phone: someone else paid through it.
+                    if (out.isEmpty()) out += EXTERNAL
                 }
             }
         }
@@ -83,6 +106,49 @@ object MovementTags {
         if (viaJb) out += JB
         return out.toList()
     }
+
+    /**
+     * 1.8.10: the chips of an on-chain movement of the Lightning node's wallet (the FUND list), seen
+     * from the node: a channel opened, closed or swept moves within it (SELF); money in or out says
+     * which wallet of the phone it came from or went to, else EXTERNAL; and the way (POOL, JB).
+     */
+    fun lightningChain(txid: String, sats: Long, label: String, src: Sources): List<String> {
+        val out = LinkedHashSet<String>()
+        val l = label.lowercase()
+        val viaPool = txid in src.pools
+        val viaJb = txid in src.joinblaket
+        when {
+            l == "external-close" -> out += EXTERNAL
+            "openchannel" in l || "closechannel" in l || "close" in l || "sweep" in l -> out += SELF
+            else -> {
+                // The same transaction the other way round in another wallet of the phone.
+                src.ownTxs.forEach { (w, m) -> val o = m[txid] ?: 0; if ((sats > 0 && o < 0) || (sats < 0 && o > 0)) out += w }
+                if (out.isEmpty()) when {
+                    txid in src.ark -> out += ARK
+                    sats > 0 && viaPool -> out += POOL
+                    else -> out += EXTERNAL
+                }
+            }
+        }
+        if (viaPool) out += POOL
+        if (viaJb) out += JB
+        return out.toList()
+    }
+
+    /**
+     * 1.8.10: the chips of a Lightning payment (the PAY and INVOICE lists): one paid to a Kiloswap swap
+     * says the wallet its coins went to ([swapTo]: payment hash -> script hash of the swap's address),
+     * anything else is someone outside the phone (EXTERNAL). Always LIGHTNING as the way.
+     */
+    fun lightningPayment(hash: String?, src: Sources, swapTo: Map<String, String> = emptyMap()): List<String> {
+        val sh = hash?.let { swapTo[it] }
+        val dest = sh?.let { s -> src.ownScripts.entries.firstOrNull { s in it.value }?.key } ?: EXTERNAL
+        return listOf(dest, LIGHTNING)
+    }
+
+    /** An address's Electrum script hash, or null when it can't be read. */
+    fun scriptHashOf(address: String): String? =
+        runCatching { Address.electrumScriptHash(Address.decodeToScriptPubKey(address)) }.getOrNull()
 
     /** Where the registry and the wallets' index are kept (the app's settings store); null: nothing kept. */
     interface Store {
@@ -135,13 +201,45 @@ object MovementTags {
 
         fun of(tag: String): Set<String> =
             runCatching { store?.get(key(tag))?.split(',')?.filter { it.isNotEmpty() }?.toSet() }.getOrNull() ?: emptySet()
+
+        private const val DEST = "dest"
+
+        /**
+         * 1.8.10: where a pool round or a JoinBlaket payment sent this phone's money (the script hashes
+         * of the outputs it paid: a JoinBlaket recipient, a round's equal outputs), so its movement can
+         * say the destination as well as the way. Only on this phone.
+         */
+        fun markDest(txid: String, scriptHashes: Collection<String>) {
+            val s = store ?: return
+            if (txid.length != 64 || scriptHashes.isEmpty()) return
+            runCatching {
+                val all = LinkedHashMap(dests())
+                val cur = all[txid].orEmpty()
+                if (cur.containsAll(scriptHashes)) return
+                all.remove(txid)
+                all[txid] = cur + scriptHashes
+                // The oldest go first once there are too many.
+                val kept = all.entries.toList().takeLast(MAX)
+                s.put(DEST, kept.joinToString("|") { (id, shs) -> id + "=" + shs.joinToString(",") })
+            }
+        }
+
+        /** What [markDest] kept: txid -> the script hashes it paid. */
+        fun dests(): Map<String, Set<String>> = runCatching {
+            val raw = store?.get(DEST) ?: return emptyMap()
+            raw.split('|').filter { '=' in it }.associate { e ->
+                e.substringBefore('=') to e.substringAfter('=').split(',').filter { it.isNotEmpty() }.toSet()
+            }.filterValues { it.isNotEmpty() }
+        }.getOrDefault(emptyMap())
     }
 
     /**
      * Everything [classify] needs from the store, plus what the app holds in memory: [pools]
      * (its rounds' txids, kept in the registry too) and [lightning] (its Kiloswap swaps).
      */
-    fun gather(pools: Collection<String> = emptyList(), lightning: Collection<String> = emptyList()): Sources {
+    fun gather(pools: Collection<String> = emptyList(), lightning: Collection<String> = emptyList(),
+               /** 1.8.10: the Lightning node's FUND addresses this app showed. */
+               lightningAddresses: Collection<String> = emptyList()): Sources {
         val ownScripts = HashMap<String, Set<String>>(); val ownTxs = HashMap<String, Map<String, Long>>()
         for (w in listOf(HOT, WATCH, JAM)) OwnIndex.load(w)?.let { (s, t) -> ownScripts[w] = s; ownTxs[w] = t }
         Registry.mark(POOL, pools)
@@ -149,6 +247,8 @@ object MovementTags {
             lightning = Registry.of(LIGHTNING) + lightning,
             ark = Registry.of(ARK),
             pools = Registry.of(POOL) + pools,
-            joinblaket = Registry.of(JB))
+            joinblaket = Registry.of(JB),
+            lightningScripts = lightningAddresses.mapNotNull { scriptHashOf(it) }.toSet(),
+            dests = Registry.dests())
     }
 }

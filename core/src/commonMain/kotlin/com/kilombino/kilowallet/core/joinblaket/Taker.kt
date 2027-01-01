@@ -644,6 +644,11 @@ class TakerSession(
         if (!seen && !viaMaker) fail(TakerText.NOT_BROADCAST)
         // 1.8.9: the movement list marks it JB (MovementTags, this phone only).
         com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.JB, listOf(txid))
+        // 1.8.10: and where it went (the recipient), for the movement's destination chip.
+        runCatching { config.network.scriptPubKey(r.recipient) }.getOrNull()?.let {
+            com.kilombino.kilowallet.core.wallet.MovementTags.Registry.markDest(txid,
+                listOf(com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(it)))
+        }
         return TakerResult.Sent(txid, hex, makers.size, makerFees, txFee, totalIn - totalOut, if (change > Fees.TAKER_DUST) change else 0,
             viaMaker, seen)
     }

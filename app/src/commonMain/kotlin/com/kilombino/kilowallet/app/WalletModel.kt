@@ -1605,12 +1605,14 @@ class WalletModel(private val platform: AppPlatform) {
 
     /**
      * 1.8.9: what the movement chips need, from this phone only: the settings (MovementTags) and,
-     * in memory, the pools' rounds and the Kiloswap swaps.
+     * in memory, the pools' rounds and the Kiloswap swaps; 1.8.10: the node's FUND addresses.
      */
     fun movementSources(): com.kilombino.kilowallet.core.wallet.MovementTags.Sources = runCatching {
         com.kilombino.kilowallet.core.wallet.MovementTags.gather(
             pools = pools.state.value.rounds.mapNotNull { it.txid },
-            lightning = kiloswap.swaps.value.flatMap { listOfNotNull(it.claimTxid, it.lockupTxid) })
+            lightning = kiloswap.swaps.value.flatMap { listOfNotNull(it.claimTxid, it.lockupTxid) },
+            // 1.8.10: the node's FUND addresses, so a send to the node says LIGHTNING (through a pool or JoinBlaket too).
+            lightningAddresses = lightning.fundAddresses())
     }.getOrDefault(com.kilombino.kilowallet.core.wallet.MovementTags.Sources())
 
     private fun rememberUsed(s: UiState, rows: List<AddressRow>) {

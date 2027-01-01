@@ -171,11 +171,23 @@ class PoolsModel(
     /** The rounds shown again now (after FREE MY COIN). */
     fun publishNow() = publish()
 
+    /** Rounds whose destination is already kept (MovementTags.Registry.markDest), once per run. */
+    private val destMarked = HashSet<String>()
+
     private fun publish() {
         _state.update { it.copy(rounds = sessions.values.map { s -> s.state }.sortedByDescending { s -> s.created }, rev = it.rev + 1) }
         // 1.8.9: the rounds' transactions, kept for the movement chips (POOL) after a round is removed.
         runCatching { com.kilombino.kilowallet.core.wallet.MovementTags.Registry.mark(com.kilombino.kilowallet.core.wallet.MovementTags.POOL,
             sessions.values.mapNotNull { it.state.txid }) }
+        // 1.8.10: and where each round paid (its equal outputs: this phone's wallets or a payment's recipients).
+        runCatching {
+            sessions.values.forEach { se ->
+                val id = se.state.txid ?: return@forEach
+                if (!destMarked.add(id)) return@forEach
+                com.kilombino.kilowallet.core.wallet.MovementTags.Registry.markDest(id,
+                    se.state.mixScripts.map { com.kilombino.kilowallet.core.crypto.Address.electrumScriptHash(it) })
+            }
+        }
     }
 
     /** The equal outputs of rounds that went out, kept for good: a coin from a pool is marked as such. */
