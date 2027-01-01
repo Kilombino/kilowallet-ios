@@ -75,6 +75,8 @@ fun App(platform: AppPlatform) {
             }
             // "One person, one node" when the app opens on Kilombino's server (Android's OwnNodeReminder).
             if (state.remindNode && !state.locked && state.screen == Screen.Home) OwnNodeReminder(model, state, platform)
+            // 1.8.11: a Roblosats notice's unlock prompt is up: the loading screen under it.
+            if (state.robloOpening && platform.roblo != null) RobloLoading()
             // A payment that just went out: its celebration over everything (1.7.7).
             CelebrationOverlay()
             state.message?.let { msg ->

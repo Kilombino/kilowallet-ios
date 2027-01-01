@@ -35,6 +35,6 @@ struct ContentView: View {
     var body: some View {
         ComposeView()
             .ignoresSafeArea(.all) // Compose handles insets (safe area, keyboard) itself
-            .background(Color.black)
+            .background(Color(red: 0x11 / 255.0, green: 0x1A / 255.0, blue: 0x2B / 255.0)) // the launch screen's colour, not black, until Compose draws
     }
 }

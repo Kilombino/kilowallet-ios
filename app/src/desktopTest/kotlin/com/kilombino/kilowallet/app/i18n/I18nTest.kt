@@ -163,6 +163,8 @@ class I18nTest {
         "movetags.12",
         // 1.8.10: LND's labels of the node's on-chain movements the FUND list matches, and Kilombino's node by name.
         "openchannel", "closechannel", "external-close", "sweep", "Kilombino (12 345…)",
+        // 1.8.11: ROBLO's "has the client drawn?" question to the page and its answer, never shown.
+        com.kilombino.kilowallet.app.RobloReadyWatch.READY_BODY, "app", "true",
         // 1.8.1: the keys of SpendGuard (one spend of each kind at a time), never shown.
         "ark-spend", "ln-close", "ln-inbound", "ln-open", "ln-recover", "ln-sendcoins", "ln-bridge",
         // 1.8.0: the node guide's drawn pages (the node's own English labels and sample values) and the fee unit.

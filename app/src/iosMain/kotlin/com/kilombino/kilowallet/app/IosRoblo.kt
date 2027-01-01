@@ -41,6 +41,13 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
     /** Bumped when the page is ended: the screen makes a new view for the new page. */
     private val generation = mutableIntStateOf(0)
 
+    /** 1.8.11 (Kilombino TG 20308): whether the client has drawn; reset on every (re)load of the page. */
+    private val readyWatch = RobloReadyWatch(
+        ask = { body, done -> page?.evaluateAsync(body) { r -> scope.launch { done(r) } } ?: done("ERR:no page") },
+        later = { ms, block -> scope.launch { delay(ms); block() } },
+    )
+    override val ready: androidx.compose.runtime.State<Boolean> get() = readyWatch.ready
+
     override var features: List<String> = RobloBridge.WALLET_FEATURES
 
     private val kv: RobloStore.KeyValues = if (demo != null) object : RobloStore.KeyValues {
@@ -201,7 +208,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
         override fun copyToClipboard(text: String) = bridge.clipboardSet(text)
         override fun share(text: String) = bridge.shareText(text)
         override fun keepScreenOn(on: Boolean) = bridge.keepScreenOn(on)
-        override fun reload() { scope.launch { page?.reload() } }
+        override fun reload() { scope.launch { readyWatch.reset(); page?.reload() } }
         override fun torStatus(): String = when { !Tor.available -> "OFF"; Tor.running -> "ON"; else -> "STARTING" }
         override fun appVersion(): String = bridge.appVersion().substringBefore(' ')
         override fun recentLogs(): String = logs.joinToString("\n")
@@ -220,6 +227,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
         override fun onExternal(url: String) = bridge.openExternal(url)
         override fun onLoaded() {
             log("client loaded")
+            scope.launch { readyWatch.pageLoaded() }
             val d = demo?.substringBefore('@') ?: return
             if (d == "roblo" || d == "roblo-live") scope.launch {
                 // The client draws its first screen; the live one waits for the book through Tor.
@@ -235,6 +243,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
         page?.let { return it }
         if (demo == "roblo-live" || demo == null || lab != null) scope.launch(Dispatchers.Default) { runCatching { Tor.startAndWait(120_000) } }
         val b = RobloBridge(Host(), store, net, transport)
+        readyWatch.reset()
         val p = bridge.robloOpen(b.script(), RobloBridge.userAgent(bridge.appVersion().substringBefore(' ')), RobloBridge.CSP, lab != null, listener) ?: return null
         robloBridge = b
         page = p
@@ -245,6 +254,7 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
         log("page ended: $why")
         robloBridge?.close(); robloBridge = null
         page?.close(); page = null
+        readyWatch.reset()
         generation.intValue++
     }
 
@@ -253,15 +263,24 @@ class IosRoblo(private val bridge: IosBridge, private val demo: String?, private
     override fun Page(modifier: Modifier) {
         key(generation.intValue) {
             val p = obtain() ?: return@key
+            // 1.8.11: the page stays hidden under "Opening Roblosats…" until the client has drawn.
+            val shownNow = readyWatch.ready.value
             UIKitView(
                 factory = { p.view().also { it.removeFromSuperview() } },
                 modifier = modifier,
+                update = { v -> v.hidden = !shownNow },
                 properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative, isNativeAccessibilityEnabled = true),
             )
         }
     }
 
     override fun onScreen() { shown = true; idle?.cancel(); idle = null }
+
+    /** 1.8.11: a tapped notice loads the client behind the unlock prompt (off screen until the tab shows); once. */
+    override fun preload() {
+        if (page != null) return
+        if (obtain() != null && !shown) offScreen()
+    }
 
     override fun offScreen() {
         shown = false

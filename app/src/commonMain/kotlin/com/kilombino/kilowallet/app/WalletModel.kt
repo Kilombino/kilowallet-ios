@@ -165,6 +165,8 @@ data class UiState(
     val receiveTaproot: Boolean = false,
     /** 🤖 ROBLO (the Roblosats client) is on screen; never kept across starts (Face ID opens it). */
     val roblo: Boolean = false,
+    /** 1.8.11: a tapped Roblosats notice is opening ROBLO: the loading screen shows under the unlock prompt. */
+    val robloOpening: Boolean = false,
     /** 🫙 JM (the JoinMarket wallet, read-only) is on screen. */
     val jam: Boolean = false,
     /**
@@ -430,7 +432,7 @@ class WalletModel(private val platform: AppPlatform) {
         platform.roblo?.let { ro ->
             if (platform.demoScreen == null && ro.hasRobots()) ro.scheduleNotices(true)
             // A tapped notice opens ROBLO on its order (after Face ID).
-            fun tapped() { ro.takeTapped()?.let { nav -> ro.navigate(nav); if (!_state.value.roblo) openRoblo() } }
+            fun tapped() { ro.takeTapped()?.let { nav -> ro.navigate(nav); if (!_state.value.roblo) openRoblo(fromNotice = true) } }
             tapped()
             platform.onForeground { scope.launch { tapped() } }
         }
@@ -599,9 +601,25 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     /** 🤖 ROBLO: Face ID first, as for the wallets (Android: the fingerprint). */
-    fun openRoblo() {
-        if (platform.roblo == null) return
+    fun openRoblo(fromNotice: Boolean = false) {
+        val ro = platform.roblo ?: return
         if (platform.demoScreen != null || !platform.seeds.hasSeed()) { _state.update { it.copy(roblo = true, jam = false) }; return }
+        // 1.8.11 (Kilombino TG 20308): from a notice, "Opening Roblosats…" first (not the wallet, not
+        // black), then Face ID, and the client loads behind it meanwhile (RobloOpen).
+        if (fromNotice) {
+            scope.launch {
+                RobloOpen.fromNotice(opening = { on -> _state.update { it.copy(robloOpening = on) } },
+                    prompt = { done ->
+                        platform.seeds.load(I18n.tr("Open Roblosats")) { secret, error ->
+                            if (secret == null) say(error ?: "Not unlocked.")
+                            done(secret != null)
+                        }
+                    },
+                    unlocked = { _state.update { it.copy(roblo = true, jam = false) } },
+                    preload = { ro.preload() })
+            }
+            return
+        }
         platform.seeds.load(I18n.tr("Open Roblosats")) { secret, error ->
             if (secret == null) { say(error ?: "Not unlocked."); return@load }
             _state.update { it.copy(roblo = true, jam = false) }

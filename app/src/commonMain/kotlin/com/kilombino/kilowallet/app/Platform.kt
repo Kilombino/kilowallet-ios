@@ -86,6 +86,10 @@ interface RobloPlatform {
     fun Page(modifier: androidx.compose.ui.Modifier)
     fun onScreen() {}
     fun offScreen() {}
+    /** 1.8.11: whether the client has drawn its first screen (until then ROBLO shows "Opening Roblosats…"). */
+    val ready: androidx.compose.runtime.State<Boolean> get() = RobloReadyWatch.ALWAYS
+    /** 1.8.11: starts loading the client off screen (a tapped notice, behind the unlock prompt); nothing if it is loaded. */
+    fun preload() {}
     /** A robot or an order is kept on this phone (the backup file then carries Roblosats' data). */
     fun hasRobots(): Boolean = false
     /** The wallet functions the page is offered now (walletPayInvoice and walletInvoice only with Lightning on this phone). */

@@ -82,7 +82,29 @@ fun RobloScreen(model: WalletModel, state: UiState, platform: AppPlatform, roblo
             Spacer(Modifier.width(4.dp))
             Logo(34)
         }
-        roblo.Page(Modifier.fillMaxSize())
+        // 1.8.11 (Kilombino TG 20308): until the client has drawn, a loading screen, not a dark empty page.
+        Box(Modifier.fillMaxSize()) {
+            roblo.Page(Modifier.fillMaxSize())
+            if (!roblo.ready.value) RobloLoading()
+        }
+    }
+}
+
+/**
+ * 1.8.11 (Android's RobloLoading): what ROBLO shows while the client loads (a cold start from a
+ * notice takes seconds): the logo, a spinner and "Opening Roblosats…", on the page's own
+ * background. Also shown while the unlock prompt of a Roblosats notice is up.
+ */
+@Composable
+fun RobloLoading() {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B10)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo(64)
+            Spacer(Modifier.size(20.dp))
+            androidx.compose.material3.CircularProgressIndicator(color = RobloAccent)
+            Spacer(Modifier.size(16.dp))
+            Text("Opening Roblosats…", color = Color(0xFFCCCCCC))
+        }
     }
 }
 
