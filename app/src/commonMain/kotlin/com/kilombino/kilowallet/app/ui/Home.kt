@@ -299,18 +299,12 @@ internal fun TabColumn(content: @Composable () -> Unit) {
 @Composable
 private fun MovementRow(tx: TxConf, hidden: Boolean, immature: String? = null, tags: List<String> = emptyList(), canReplace: Boolean, onReplace: (cancel: Boolean) -> Unit,
                         canCpfp: Boolean = false, onCpfp: () -> Unit = {}, onClick: () -> Unit) {
-    // Each movement its own small card, with ↙ in / ↗ out (1.7.7).
-    Row(Modifier.itemCard(onClick), verticalAlignment = Alignment.CenterVertically) {
-        tx.amount?.let { DirectionBadge(it >= 0, Purple); Spacer(Modifier.width(10.dp)) }
-        Column(Modifier.weight(1f)) {
-            val a = tx.amount
-            // A send: what went to the recipient with the fee apart (the total alone looked as if all of it was sent).
-            Text(if (hidden) MASK else movementAmount(tx) { formatSats(it) } ?: "? sats",
-                style = MaterialTheme.typography.bodyLarge, color = if (a != null && a > 0) Good else TextMain)
-            Text(shortTxid(tx.txid), style = MaterialTheme.typography.bodySmall, color = TextFaint)
-            immature?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Warn) }
-            MovementChips(tags, Purple)
-        }
+    // Each movement its own small card, with ↙ in / ↗ out (1.7.7); 1.8.10: the card shared with the Lightning lists.
+    val a = tx.amount
+    // A send: what went to the recipient with the fee apart (the total alone looked as if all of it was sent).
+    MovementCard(a?.let { it >= 0 }, Purple, if (hidden) MASK else movementAmount(tx) { formatSats(it) } ?: "? sats",
+        if (a != null && a > 0) Good else TextMain,
+        listOfNotNull(shortTxid(tx.txid) to TextFaint, immature?.let { it to Warn }), tags, onClick) {
         if (canReplace) {
             // Status above, actions below: side by side they squeezed the amount (Android 1.2.5).
             Column(horizontalAlignment = Alignment.End) {

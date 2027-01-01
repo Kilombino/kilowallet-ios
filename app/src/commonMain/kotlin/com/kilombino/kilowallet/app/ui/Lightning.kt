@@ -3,6 +3,7 @@ package com.kilombino.kilowallet.app.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -164,6 +165,8 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     var closing by remember { mutableStateOf<Lnd.Channel?>(null) }
     var resizing by remember { mutableStateOf<Lnd.Channel?>(null) }
     var speeding by remember { mutableStateOf<Lnd.Closing?>(null) }
+    // 1.8.10: a transaction of the node (a channel's funding, a FUND movement), in a dialog of its own.
+    var showTx by remember { mutableStateOf<Pair<String, String>?>(null) }
     val i = s.info
     val b = s.balances
     val hide = { t: String -> if (state.hidden) MASK else t }
@@ -178,6 +181,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     closing?.let { c -> CloseChannelDialog(c, ln) { closing = null } }
     resizing?.let { c -> ResizeChannelDialog(c, ln) { resizing = null } }
     speeding?.let { c -> SpeedUpCloseDialog(c, ln) { speeding = null } }
+    showTx?.let { (t, id) -> TxDialog(t, id) { showTx = null } }
 
     Panel(accent = LnGold) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,14 +226,14 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
 
     val book = remember(s) { ledger(s) }
     when (sheet) {
-        LnSheet.Fund -> FundSheet(ln, platform, model)
+        LnSheet.Fund -> FundSheet(ln, platform, model, state.hidden) { showTx = "On-chain transaction" to it }
         LnSheet.Open -> OpenSheet(ln, b?.onchainConfirmed ?: 0)
         LnSheet.Receive -> {
             ReceiveLn(ln, platform, i.syncedChain && s.channels.any { it.active }, s.channels)
             ReusableOffer(ln, platform)
-            Movements(book.filter { it.delta > 0 }, "Invoices paid to you", hide)
+            Movements(model, book.filter { it.delta > 0 }, "Invoices paid to you", hide)
         }
-        LnSheet.Pay -> { PayLn(ln, platform, s.channels); Movements(book.filter { it.delta < 0 }, "Payments you made", hide) }
+        LnSheet.Pay -> { PayLn(ln, platform, s.channels); Movements(model, book.filter { it.delta < 0 }, "Payments you made", hide) }
         LnSheet.None -> {}
     }
 
@@ -241,6 +245,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
             Text(p.peer.take(16) + "…  " + hide(formatSats(p.capacity)) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
             Text("opening" + (if (p.confirmationsLeft > 0) " · ${p.confirmationsLeft} confirmations left" else " · waiting for the first confirmation"),
                 style = MaterialTheme.typography.bodySmall, color = Warn)
+            CardActions(listOf("VIEW FUNDING TX" to { showTx = "Funding transaction" to p.point.substringBefore(':') }))
         }
         s.channels.forEach { c ->
             Spacer(Modifier.height(4.dp))
@@ -264,6 +269,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
             }
             c.splice?.let { sp -> SpliceStatus(sp, onChain) }
             CardActions(buildList {
+                add("VIEW FUNDING TX" to { showTx = "Funding transaction" to c.point.substringBefore(':') })
                 if (c.splice == null) add("RESIZE" to { resizing = c })
                 add("CLOSE CHANNEL" to { closing = c })
             })
@@ -322,19 +328,24 @@ private fun LnQr(platform: AppPlatform, text: String, copy: String = text, size:
 }
 
 @Composable
-private fun FundSheet(ln: LightningModel, platform: AppPlatform, model: WalletModel) {
+private fun FundSheet(ln: LightningModel, platform: AppPlatform, model: WalletModel, hidden: Boolean, onTx: (String) -> Unit) {
     var recover by remember { mutableStateOf(false) }
     var addr by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var coins by remember { mutableStateOf<List<Lnd.Utxo>>(emptyList()) }
+    // 1.8.10 (as Android): the node's on-chain movements, asked of the node on this phone only.
+    var txs by remember { mutableStateOf<List<Lnd.ChainTx>>(emptyList()) }
     LaunchedEffect(Unit) {
         runCatching { withContext(ioDispatcher) { Lnd.newAddress() } }
             .onSuccess { addr = it; ln.rememberFundAddress(it) }.onFailure { err = it.message }
         while (true) {
             coins = runCatching { withContext(ioDispatcher) { Lnd.utxos() } }.getOrDefault(coins)
+            txs = runCatching { withContext(ioDispatcher) { Lnd.transactions() } }.getOrDefault(txs)
             delay(15_000)
         }
     }
+    // The chips, from what this phone already knows (MovementTags); nothing asked to a server.
+    val tagSources = remember(txs.size) { model.movementSources() }
     Panel(accent = LnGold) {
         SectionLabel("Fund the node", LnGold)
         Explain("Channels are opened from the node's own on-chain coins. Send to this address from the BTC tab (or anywhere), then open a channel once it confirms.")
@@ -346,14 +357,59 @@ private fun FundSheet(ln: LightningModel, platform: AppPlatform, model: WalletMo
     }
     if (recover) LnRecoverPanel(model, platform, LnGold) { recover = false }
     val incoming = ln.incoming
-    if (coins.isNotEmpty() || incoming.isNotEmpty()) Panel(accent = LnGold) {
+    if (coins.isNotEmpty()) Panel(accent = LnGold) {
         SectionLabel("Coins in the node (${coins.size})", LnGold)
-        incoming.forEach { t -> Text("+" + formatSats(t.sats) + " sats · incoming, unconfirmed", style = MaterialTheme.typography.bodySmall, color = Warn) }
         coins.forEach { u ->
             Text(formatSats(u.sats) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
             Text(u.outpoint.take(12) + "…:" + u.outpoint.substringAfter(':') + " · " +
                 (if (u.confirmations > 0) "${u.confirmations} conf" else "unconfirmed"), style = MaterialTheme.typography.labelSmall, color = TextFaint)
         }
+    }
+    val known = txs.map { it.txid }.toSet()
+    val shown = incoming.filter { it.txid !in known } + txs
+    if (shown.isNotEmpty()) Panel(accent = LnGold) {
+        SectionLabel("On-chain movements", LnGold)
+        // What was left on-chain in the node after each movement, worked back from now.
+        var running = coins.sumOf { it.sats } + shown.filter { it.label == "incoming" }.sumOf { it.sats }
+        val lefts = shown.map { t -> running.also { running -= t.sats } }
+        LnChainRows(shown.take(30), lefts, tagSources, hidden, onTx)
+    }
+}
+
+/** 1.8.10 (as Android): the node's on-chain movements (FUND) as the HOT wallet's cards: arrow, amount, chips. */
+@Composable
+private fun LnChainRows(txs: List<Lnd.ChainTx>, lefts: List<Long>, tagSources: com.kilombino.kilowallet.core.wallet.MovementTags.Sources,
+                        hidden: Boolean, onTx: (String) -> Unit) {
+    val hide = { t: String -> if (hidden) MASK else t }
+    txs.forEachIndexed { idx, t ->
+        val out = t.label == "external-close" || t.sats < 0
+        val shown = if (t.label == "external-close") t.fee else t.sats
+        MovementCard(!out, LnGold, (if (out) "−" else "+") + hide(formatSats(kotlin.math.abs(shown))) + " sats",
+            if (out) TextMain else Good,
+            listOf(txKind(t) to TextSoft,
+                ((if (t.time > 0) dayTime(t.time) + " · " else "") + "left ${hide(formatSats(lefts[idx]))}") to TextFaint,
+                shortTxid(t.txid) to TextFaint),
+            com.kilombino.kilowallet.core.wallet.MovementTags.lightningChain(t.txid, t.sats, t.label, tagSources),
+            onClick = { onTx(t.txid) }) {
+            Text(if (t.confirmations > 0) "${t.confirmations} conf" + (if (t.confirmations >= 6) "  ✓" else "") else "in mempool · 0 conf",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (t.confirmations >= 6) Good else if (t.confirmations > 0) TextSoft else Warn)
+        }
+    }
+}
+
+/** What an on-chain movement of the node was, from LND's label and its amount (Android's txKind). */
+private fun txKind(t: Lnd.ChainTx): String {
+    val l = t.label.lowercase()
+    return when {
+        "openchannel" in l -> "channel opened"
+        l == "external-close" -> "channel closed · sent to another address (from the channel)"
+        l == "incoming" -> "incoming · in the mempool"
+        ("closechannel" in l || "close" in l) && t.sats == 0L -> "channel closed · sent to another address"
+        "closechannel" in l || "close" in l -> "channel closed"
+        "sweep" in l -> "swept back"
+        t.sats >= 0 -> "received"
+        else -> "sent"
     }
 }
 
@@ -379,8 +435,7 @@ private fun OpenSheet(ln: LightningModel, onchain: Long) {
         Field(amount, { amount = it.filter(Char::isDigit) }, "Sats (available " + formatSats(onchain) + ")", keyboard = KeyboardType.Number)
         Field(fee, { fee = it.filter(Char::isDigit) }, "Fee rate (sat/vB)", keyboard = KeyboardType.Number)
         Explain("Minimum 20,000 sats. Leave some sats on-chain: closing and fee bumps need them. The channel is private: it is not announced and nobody routes other people's payments through your phone.")
-        PrimaryButton(if (busy) "OPENING…" else "OPEN CHANNEL", Modifier.fillMaxWidth(), color = LnGold,
-            enabled = !busy && (amount.toLongOrNull() ?: 0) >= 20_000) {
+        val doOpen: () -> Unit = {
             busy = true; msg = null
             com.kilombino.kilowallet.core.wallet.SpendGuard.launch(scope, "ln-open") {
                 runCatching {
@@ -402,8 +457,57 @@ private fun OpenSheet(ln: LightningModel, onchain: Long) {
                 busy = false
             }
         }
+        // 1.8.10 (as Android): OPEN CHANNEL first shows what will happen; only ACCEPT opens it.
+        var confirming by remember { mutableStateOf(false) }
+        PrimaryButton(if (busy) "OPENING…" else "OPEN CHANNEL", Modifier.fillMaxWidth(), color = LnGold,
+            enabled = !busy && (amount.toLongOrNull() ?: 0) >= 20_000) { confirming = true }
+        if (confirming) {
+            val rate = (fee.toLongOrNull() ?: 1).coerceAtLeast(1)
+            // The node's confirmed coins, asked of the node on this phone: the node chooses among them.
+            val coins = androidx.compose.runtime.produceState<List<Lnd.Utxo>?>(null) {
+                value = runCatching { withContext(ioDispatcher) { Lnd.utxos() } }.getOrDefault(emptyList())
+            }.value
+            if (coins != null) {
+                val plan = remember(coins, amount, rate) {
+                    com.kilombino.kilowallet.core.ln.OpenPlan.of(amount.toLongOrNull() ?: 0, emptyList(),
+                        coins.filter { it.confirmations > 0 }.map { it.sats to it.address }, rate)
+                }
+                OpenConfirmDialog(if (custom) node else "Kilombino (${Kilombino.NODE.take(12)}…)", plan, rate,
+                    onAccept = { confirming = false; doOpen() }, onCancel = { confirming = false })
+            }
+        }
         msg?.let { (t, ok) -> Text(t, color = if (ok) Good else Bad, style = MaterialTheme.typography.bodySmall) }
     }
+}
+
+/**
+ * 1.8.10 (as Android): what opening the channel will do, before it is opened: the peer, the channel's
+ * size, the coins it spends and the change that comes back, the mining fee (estimated here; the node
+ * signs the real one), private, and the total that leaves the node's on-chain wallet. ACCEPT opens it.
+ */
+@Composable
+private fun OpenConfirmDialog(peer: String, plan: com.kilombino.kilowallet.core.ln.OpenPlan, rate: Long,
+                              onAccept: () -> Unit, onCancel: () -> Unit) {
+    KwAlertDialog(onDismissRequest = onCancel, accent = LnGold,
+        title = { Text("Open this channel?", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                ConfirmLine("Peer", peer)
+                ConfirmLine("Channel", "${formatSats(plan.channel)} sats")
+                val n = plan.inputs.size; val each = plan.inputs.joinToString(" + ", transform = ::formatSats)
+                ConfirmLine("Coins used", "chosen by the node (about $n: $each sats)")
+                if (plan.change > 0) ConfirmLine("Change", "${formatSats(plan.change)} sats back to the node as one coin (the coins consolidate)")
+                ConfirmLine("Mining fee", "about ${formatSats(plan.fee)} sats · $rate sat/vB · ~${plan.vsize} vB")
+                ConfirmLine("Visibility", "Private: not announced, nobody routes payments through it")
+                Spacer(Modifier.height(4.dp))
+                Text("Leaves the node's on-chain wallet: ${formatSats(plan.leaving)} sats",
+                    style = MaterialTheme.typography.titleSmall, color = TextMain)
+            }
+        },
+        stackedButtons = true,
+        confirmButton = { TextButton(onClick = onAccept, modifier = Modifier.fillMaxWidth()) { Text("ACCEPT · OPEN CHANNEL", color = LnGold, maxLines = 1, softWrap = false) } },
+        dismissButton = { StackedAction("CANCEL", TextSoft, onCancel) },
+        containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)
 }
 
 /** A fixed BOLT 12 offer to share: paid many times, each payer choosing the amount. */
@@ -694,35 +798,40 @@ private fun BridgePay(ln: LightningModel, invoice: String, sha: Lnd.PayReq, est:
 }
 
 /** [delta] is what the channels lost or gained, routing fee included; [fee] is that fee, shown apart. */
-private data class LnEntry(val time: Long, val delta: Long, val label: String, val left: Long, val fee: Long = 0)
+private data class LnEntry(val time: Long, val delta: Long, val label: String, val left: Long, val fee: Long = 0, val hash: String? = null)
 
 /** Received invoices and sent payments, newest first, with what was left in the channels after each (Android's ledger). */
 private fun ledger(s: LightningModel.Status.Running): List<LnEntry> {
-    data class E(val time: Long, val delta: Long, val label: String, val fee: Long = 0)
+    data class E(val time: Long, val delta: Long, val label: String, val fee: Long = 0, val hash: String? = null)
     val events = s.invoices.filter { it.state == 1 && it.paid > 0 }
         .map { E(it.settled, it.paid, it.memo.ifBlank { "invoice" }, if (it.sats in 1 until it.paid) it.paid - it.sats else 0) } +
-        s.payments.filter { it.status == 2 }.map { E(it.timeSec, -(it.sats + it.fee), "payment", it.fee) }
+        s.payments.filter { it.status == 2 }.map { E(it.timeSec, -(it.sats + it.fee), "payment", it.fee, it.hash) }
     var running = s.balances?.channels ?: 0L
-    return events.sortedByDescending { it.time }.map { e -> LnEntry(e.time, e.delta, e.label, running, e.fee).also { running -= e.delta } }
+    return events.sortedByDescending { it.time }.map { e -> LnEntry(e.time, e.delta, e.label, running, e.fee, e.hash).also { running -= e.delta } }
 }
 
 @Composable
-private fun Movements(moves: List<LnEntry>, title: String, hide: (String) -> String) {
+private fun Movements(model: WalletModel, moves: List<LnEntry>, title: String, hide: (String) -> String) {
     if (moves.isEmpty()) return
+    // 1.8.10 (as Android): chips from this phone's own records (Kiloswap swaps, the wallets' addresses); no lookups.
+    val tagSources = remember(moves.size) { model.movementSources() }
+    val swapTo = remember(moves.size) {
+        runCatching {
+            model.kiloswap.swaps.value.mapNotNull { sw ->
+                com.kilombino.kilowallet.core.wallet.MovementTags.scriptHashOf(sw.toAddress)?.let { with(com.kilombino.kilowallet.core.crypto.Hashes) { sw.paymentHash.toHex() } to it }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
     Panel(accent = LnGold) {
         SectionLabel(title, LnGold)
         moves.take(20).forEach { m ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(m.label, style = MaterialTheme.typography.bodySmall, color = TextMain, maxLines = 1)
-                    Text(dayTime(m.time) + " · left " + hide(formatSats(m.left)), style = MaterialTheme.typography.labelSmall, color = TextFaint)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text((if (m.delta > 0) "+" else "−") + hide(formatSats(kotlin.math.abs(m.delta) - m.fee)),
-                        style = MaterialTheme.typography.bodyMedium, color = if (m.delta > 0) Good else TextSoft)
-                    if (m.fee > 0) Text("fee " + hide(formatSats(m.fee)), style = MaterialTheme.typography.labelSmall, color = TextFaint)
-                }
-            }
+            // The same card as the HOT wallet's movements: arrow, amount (what was paid; the routing fee apart), chips.
+            MovementCard(m.delta > 0, LnGold,
+                (if (m.delta > 0) "+" else "−") + hide(formatSats(kotlin.math.abs(m.delta) - m.fee)) + " sats" +
+                    (if (m.fee > 0) " · fee " + hide(formatSats(m.fee)) else ""),
+                if (m.delta > 0) Good else TextMain,
+                listOf(m.label to TextSoft, (dayTime(m.time) + " · left " + hide(formatSats(m.left))) to TextFaint),
+                com.kilombino.kilowallet.core.wallet.MovementTags.lightningPayment(m.hash, tagSources, swapTo))
         }
     }
 }

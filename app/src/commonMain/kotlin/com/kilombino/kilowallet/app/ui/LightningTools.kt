@@ -1,6 +1,11 @@
 package com.kilombino.kilowallet.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,18 +105,68 @@ internal fun SpliceStatus(sp: Lnd.Splice, onChain: Int?) {
 
 /**
  * The actions under a channel: they flow onto a second line on a narrow phone (or in a longer language),
- * each one whole on one line, instead of squeezing the last one into a column of letters.
+ * each one whole on one line, instead of squeezing the last one into a column of letters. 1.8.10 (as
+ * Android): outlined pills with room between them (they ran together as plain words); closing in red.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun CardActions(actions: List<Pair<String, () -> Unit>>) {
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         actions.forEach { (label, onClick) ->
-            TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp)) {
-                Text(label, color = LnGold, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-            }
+            val c = if (label.startsWith("CLOSE")) Bad else LnGold
+            Text(label, color = c, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+                modifier = Modifier.clip(PillShape).border(1.dp, c.copy(alpha = 0.5f), PillShape)
+                    .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp))
         }
     }
+}
+
+/** 1.8.10: one fact of a confirmation: its name small, its value under it. */
+@Composable
+internal fun ConfirmLine(name: String, value: String) {
+    Column {
+        Text(name, style = MaterialTheme.typography.labelSmall, color = TextFaint)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = TextMain)
+    }
+}
+
+/**
+ * 1.8.10 (Android's TxDialog): a transaction of the node, its id to copy and the explorer to look at it.
+ * The buttons one under another, full width, the explorer first, CLOSE last: in a row "OPEN IN
+ * EXPLORER" broke into a column of letters on a narrow phone.
+ */
+@Composable
+internal fun TxDialog(title: String, txid: String, onDone: () -> Unit) {
+    val clip = LocalClipboardManager.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var copied by remember(txid) { mutableStateOf(false) }
+    KwAlertDialog(onDismissRequest = onDone, accent = LnGold,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    androidx.compose.material3.Text(txid, style = MaterialTheme.typography.bodySmall, color = TextMain)
+                }
+                Text("It shows on the explorer while it waits for its confirmations.", style = MaterialTheme.typography.bodySmall, color = TextSoft)
+            }
+        },
+        stackedButtons = true,
+        confirmButton = {
+            TextButton(onClick = { runCatching { uri.openUri("${com.kilombino.kilowallet.core.chain.Chain.EXPLORER}/tx/$txid") } },
+                modifier = Modifier.fillMaxWidth()) {
+                Text("OPEN IN EXPLORER", color = LnGold, maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StackedAction(if (copied) "COPIED ✓" else "COPY TXID", if (copied) Good else LnGold) {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString(txid)); copied = true
+                }
+                StackedAction("CLOSE", TextSoft, onDone)
+            }
+        },
+        containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)
 }
 
 /** Why a channel can't be resized now (lnrpc Channel.splice_status), in words. */
@@ -156,6 +211,44 @@ internal fun ResizeChannelDialog(c: Lnd.Channel, ln: LightningModel, onDone: () 
     var estError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // 1.8.10 (as Android): ADD / TAKE OUT first shows what will happen; only ACCEPT sends the resize.
+    var reviewing by remember { mutableStateOf(false) }
+    val doSplice: () -> Unit = {
+        busy = true; msg = null
+        scope.launch {
+            runCatching { withContext(ioDispatcher) { Lnd.splice(c.point, out, sats, rate, to) } }
+                .onSuccess { msg = "Resize sent. It locks after its confirmations; the channel keeps working." to true; ln.refresh() }
+                .onFailure { msg = (it.message ?: "The resize failed") to false }
+            busy = false
+        }
+    }
+    if (reviewing) est?.let { e ->
+        KwAlertDialog(onDismissRequest = { reviewing = false }, accent = LnGold,
+            title = { Text(if (out) "Take this out of the channel?" else "Add this to the channel?", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    val name = c.peerAlias.ifBlank { c.peer.take(16) + "…" }
+                    ConfirmLine("Channel", "$name · now ${formatSats(c.capacity)} sats")
+                    val amt = formatSats(e.amount)
+                    ConfirmLine(if (out) "Out" else "In",
+                        if (!out) "$amt sats from the node's on-chain coins"
+                        else if (dest == 2) "$amt sats to ${pasted.take(14)}…"
+                        else "$amt sats to the node's on-chain coins")
+                    ConfirmLine("Mining fee", "${formatSats(e.fee)} sats · ${e.satPerVbyte} sat/vB")
+                    ConfirmLine("Channel after", "${formatSats(e.newCapacity)} sats · yours ${formatSats(e.newLocal)}")
+                    ConfirmLine("Visibility", "unchanged")
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+                    val total = formatSats(e.amount + e.fee)
+                    Text(if (out) "Leaves the channel: $total sats" else "Leaves the node's on-chain wallet: $total sats",
+                        style = MaterialTheme.typography.titleSmall, color = TextMain)
+                }
+            },
+            stackedButtons = true,
+            confirmButton = { TextButton(onClick = { reviewing = false; doSplice() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (out) "ACCEPT · TAKE OUT" else "ACCEPT · ADD", color = LnGold, maxLines = 1, softWrap = false) } },
+            dismissButton = { StackedAction("CANCEL", TextSoft) { reviewing = false } },
+            containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)
+    }
     LaunchedEffect(out, sats, rate, to) {
         est = null; estError = null
         if (!resizable || rate < 1) return@LaunchedEffect
@@ -206,15 +299,7 @@ internal fun ResizeChannelDialog(c: Lnd.Channel, ln: LightningModel, onDone: () 
         confirmButton = {
             if (msg?.second == true) TextButton(onClick = onDone) { Text("OK", color = LnGold) }
             else if (resizable) TextButton(enabled = !busy && est != null && est!!.refusal.isEmpty() && rate >= 1 &&
-                (!out || dest != 2 || pasted.length > 20) && (rate <= HIGH_FEE_RATE || feeOk), onClick = {
-                busy = true; msg = null
-                scope.launch {
-                    runCatching { withContext(ioDispatcher) { Lnd.splice(c.point, out, sats, rate, to) } }
-                        .onSuccess { msg = "Resize sent. It locks after its confirmations; the channel keeps working." to true; ln.refresh() }
-                        .onFailure { msg = (it.message ?: "The resize failed") to false }
-                    busy = false
-                }
-            }) { Text(if (busy) "RESIZING…" else if (out) "TAKE OUT" else "ADD", color = LnGold) }
+                (!out || dest != 2 || pasted.length > 20) && (rate <= HIGH_FEE_RATE || feeOk), onClick = { reviewing = true }) { Text(if (busy) "RESIZING…" else if (out) "TAKE OUT" else "ADD", color = LnGold) }
         },
         dismissButton = { if (!busy && msg?.second != true) TextButton(onClick = onDone) { Text("CANCEL", color = TextSoft) } },
         containerColor = PanelBg, titleContentColor = TextMain, textContentColor = TextSoft)

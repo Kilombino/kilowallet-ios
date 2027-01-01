@@ -133,6 +133,26 @@ fun MovementChips(tags: List<String>, accent: Color) {
     }
 }
 
+/**
+ * 1.8.10 (Android's MovementRow): one movement as a card, as in the HOT wallet: the in/out arrow
+ * circle, the amount, the lines under it, the chips ([MovementChips]) and, on the right, [trailing]
+ * (confirmations, a status). Used by the wallet's movement list and by the Lightning tab's FUND,
+ * INVOICE and PAY lists.
+ */
+@Composable
+fun MovementCard(incoming: Boolean?, accent: Color, amount: String?, amountColor: Color, lines: List<Pair<String, Color>>,
+                 tags: List<String>, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.itemCard(onClick), verticalAlignment = Alignment.CenterVertically) {
+        incoming?.let { DirectionBadge(it, accent); androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp)) }
+        Column(Modifier.weight(1f)) {
+            amount?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = amountColor) }
+            lines.forEach { (l, c) -> Text(l, style = MaterialTheme.typography.bodySmall, color = c) }
+            MovementChips(tags, accent)
+        }
+        trailing()
+    }
+}
+
 @Composable
 fun Explain(text: String, modifier: Modifier = Modifier, color: Color = TextFaint) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, textAlign = TextAlign.Start, modifier = modifier.fillMaxWidth())
@@ -278,6 +298,11 @@ fun KwAlertDialog(
     @Suppress("UNUSED_PARAMETER") titleContentColor: Color = TextMain,
     textContentColor: Color = TextSoft,
     accent: Color = Purple,
+    /**
+     * 1.8.10: the buttons one under another, full width ([confirmButton] first, in the accent; then
+     * [dismissButton], which lays out its own column): for dialogs with more actions than fit in a row.
+     */
+    stackedButtons: Boolean = false,
 ) {
     androidx.compose.material3.BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier) {
         Column(
@@ -310,6 +335,11 @@ fun KwAlertDialog(
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.size(18.dp))
             }
+            if (stackedButtons) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.fillMaxWidth().clip(PillShape).background(accent.copy(alpha = 0.16f)).border(1.dp, accent.copy(alpha = 0.55f), PillShape),
+                    contentAlignment = Alignment.Center) { confirmButton() }
+                dismissButton?.invoke()
+            } else
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (dismissButton != null) {
                     Box(Modifier.clip(PillShape)) { dismissButton() }
@@ -321,6 +351,15 @@ fun KwAlertDialog(
                 }
             }
         }
+    }
+}
+
+/** 1.8.10: a full-width outlined button of a dialog with its buttons stacked ([KwAlertDialog] stackedButtons). */
+@Composable
+fun StackedAction(label: String, color: Color, onClick: () -> Unit) {
+    androidx.compose.material3.TextButton(onClick = onClick,
+        modifier = Modifier.fillMaxWidth().clip(PillShape).border(1.dp, color.copy(alpha = 0.45f), PillShape)) {
+        Text(label, color = color, maxLines = 1, softWrap = false)
     }
 }
 
