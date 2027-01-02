@@ -157,7 +157,38 @@ private fun LnFailed(s: LightningModel.Status.Failed, ln: LightningModel) {
     }
 }
 
-private enum class LnSheet { None, Fund, Open, Receive, Pay }
+internal enum class LnSheet { None, Fund, Open, Receive, Pay }
+
+/** FUND / CHANNEL / RECEIVE / PAY, styled as the HOT wallet's RECEIVE and SEND (1.8.13, Android's LnActions). */
+@Composable
+internal fun LnActions(sheet: LnSheet, onPick: (LnSheet) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, v) in listOf("RECEIVE" to LnSheet.Receive, "PAY" to LnSheet.Pay)) {
+                val open = sheet == v
+                // PAY is the main action (as SEND): filled; RECEIVE on the soft panel colour (as RECEIVE).
+                val filled = open || (v == LnSheet.Pay && sheet == LnSheet.None)
+                androidx.compose.material3.Button(onClick = { onPick(v) }, modifier = Modifier.weight(1f).height(52.dp), shape = PillShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (filled) LnGold else PanelSoft,
+                        contentColor = if (filled) Ink else LnGold),
+                    border = if (open) androidx.compose.foundation.BorderStroke(2.dp, TextMain.copy(alpha = 0.7f)) else null) {
+                    Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, v) in listOf("FUND" to LnSheet.Fund, "CHANNEL" to LnSheet.Open)) {
+                val open = sheet == v
+                androidx.compose.material3.OutlinedButton(onClick = { onPick(v) }, modifier = Modifier.weight(1f), shape = PillShape,
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (open) LnGold.copy(alpha = 0.22f) else Color.Transparent, contentColor = LnGold),
+                    border = androidx.compose.foundation.BorderStroke(if (open) 2.dp else 1.dp, LnGold.copy(alpha = if (open) 1f else 0.55f))) {
+                    Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: UiState, platform: AppPlatform, model: WalletModel) {
@@ -209,20 +240,9 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
         if (closingSats > 0) BalanceLine("⏳ Closing channels", closingSats, Warn, hide)
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(("⛓" to "FUND") to LnSheet.Fund, ("🤝" to "CHANNEL") to LnSheet.Open,
-            ("⚡" to "INVOICE") to LnSheet.Receive, ("📤" to "PAY") to LnSheet.Pay).forEach { (t, v) ->
-            val on = sheet == v
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (on) LnGold else LnGold.copy(alpha = 0.25f))
-                    .clickable { sheet = if (on) LnSheet.None else v }.padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(t.first, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(t.second, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, color = if (on) Ink else TextMain)
-            }
-        }
-    }
+    // 1.8.13 (Android's LnActions, Kilombino TG 20427): the HOT wallet's buttons. RECEIVE and PAY as its
+    // RECEIVE and SEND (pills, PAY filled), FUND and CHANNEL under them as quieter outlined pills.
+    LnActions(sheet) { v -> sheet = if (sheet == v) LnSheet.None else v }
 
     val book = remember(s) { ledger(s) }
     when (sheet) {
@@ -231,6 +251,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
         LnSheet.Receive -> {
             ReceiveLn(ln, platform, i.syncedChain && s.channels.any { it.active }, s.channels)
             ReusableOffer(ln, platform)
+            KeysendPanel(i.pubkey)
             Movements(model, book.filter { it.delta > 0 }, "Invoices paid to you", hide)
         }
         LnSheet.Pay -> { PayLn(ln, platform, s.channels); Movements(model, book.filter { it.delta < 0 }, "Payments you made", hide) }
@@ -287,6 +308,7 @@ private fun LnNode(s: LightningModel.Status.Running, ln: LightningModel, state: 
     ChannelBackupPanel(model, ln, platform)
     MoveOutPanel(ln, platform)
     LnSettingsPanels(ln, i.alias)
+    SignMessagePanel(i.pubkey)
     IphoneLimits(ln)
     Panel(accent = Warn) {
         Explain("Beta. Never run Lightning with these words on another phone or profile at the same time. Node: ${i.pubkey.take(20)}…")
@@ -363,6 +385,9 @@ private fun FundSheet(ln: LightningModel, platform: AppPlatform, model: WalletMo
             Text(formatSats(u.sats) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
             Text(u.outpoint.take(12) + "…:" + u.outpoint.substringAfter(':') + " · " +
                 (if (u.confirmations > 0) "${u.confirmations} conf" else "unconfirmed"), style = MaterialTheme.typography.labelSmall, color = TextFaint)
+            // 1.8.13: its label, and the button to add or change it.
+            CoinLabelLine(u.outpoint)
+            CoinLabelButton(u.outpoint, LnGold)
         }
     }
     val known = txs.map { it.txid }.toSet()
@@ -674,7 +699,10 @@ private fun PayLn(ln: LightningModel, platform: AppPlatform, channels: List<Lnd.
     }
     viaBridge?.let { (code, sha, est) ->
         BridgePay(ln, code, sha, est,
-            onPaid = { s -> viaBridge = null; paidSats = s; text = ""; reads.invalidate(); scope.launch { runCatching { ln.refresh() } } },
+            onPaid = { s -> viaBridge = null; paidSats = s; text = ""; reads.invalidate(); scope.launch { runCatching { ln.refresh() } }
+                // 1.8.13 (Kilombino TG 20427): the bridge's own celebration, drawing and fanfare.
+                val invoiced = formatSats(sha.sats); val paid = formatSats(s)
+                Celebrate.fire(platform, Celebrate.Kind.BRIDGE, com.kilombino.kilowallet.app.i18n.I18n.tr("$invoiced sats on SHA-256 · $paid sats paid")) },
             onFailed = { m -> viaBridge = null; msg = m to false },
             onCancel = { viaBridge = null })
     }
@@ -804,7 +832,7 @@ private data class LnEntry(val time: Long, val delta: Long, val label: String, v
 private fun ledger(s: LightningModel.Status.Running): List<LnEntry> {
     data class E(val time: Long, val delta: Long, val label: String, val fee: Long = 0, val hash: String? = null)
     val events = s.invoices.filter { it.state == 1 && it.paid > 0 }
-        .map { E(it.settled, it.paid, it.memo.ifBlank { "invoice" }, if (it.sats in 1 until it.paid) it.paid - it.sats else 0) } +
+        .map { E(it.settled, it.paid, lnLabel(it), if (it.sats in 1 until it.paid) it.paid - it.sats else 0) } +
         s.payments.filter { it.status == 2 }.map { E(it.timeSec, -(it.sats + it.fee), "payment", it.fee, it.hash) }
     var running = s.balances?.channels ?: 0L
     return events.sortedByDescending { it.time }.map { e -> LnEntry(e.time, e.delta, e.label, running, e.fee, e.hash).also { running -= e.delta } }

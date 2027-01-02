@@ -548,6 +548,7 @@ private fun CoinList(pools: PoolsModel, coins: List<SpendableUtxo>?, chosen: Mut
                         if (pools.isPooled(u)) Text("  from a pool", color = Warn, style = MaterialTheme.typography.bodySmall)
                     }
                     Text("m/84'/0'/0'/${u.chainIndex}/${u.index}", color = TextFaint, style = MaterialTheme.typography.bodySmall)
+                    CoinLabelLine("${u.txid}:${u.vout}")
                 }
                 if (sel) Text("✓", color = PoolBlue)
             }

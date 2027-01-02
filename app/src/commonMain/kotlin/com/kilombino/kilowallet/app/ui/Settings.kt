@@ -220,6 +220,9 @@ fun SettingsScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
             LinkText(if (hot) "remove this hot wallet" else "forget this watch-only wallet", color = Bad) { confirmDelete = true }
         }
 
+        // 1.8.13: the coins' labels, to and from a BIP-329 file.
+        CoinLabelsPanel(platform)
+
         if (hot) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             LinkText("RECOVERY WORDS", color = TextMain) { model.revealWords() }
         }

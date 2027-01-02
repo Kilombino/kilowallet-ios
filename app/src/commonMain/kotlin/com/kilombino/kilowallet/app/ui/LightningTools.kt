@@ -452,6 +452,7 @@ internal fun PayOnchainPanel(ln: LightningModel) {
                         Text(u.outpoint.take(12) + "…:" + u.outpoint.substringAfter(':') + " · " +
                             (if (u.confirmations > 0) "${u.confirmations} conf" else "unconfirmed"),
                             style = MaterialTheme.typography.labelSmall, color = TextFaint)
+                        CoinLabelLine(u.outpoint)
                     }
                 }
             }

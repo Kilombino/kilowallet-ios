@@ -367,6 +367,8 @@ class WalletModel(private val platform: AppPlatform) {
     }
 
     init {
+        // 1.8.13: the coins' labels, in the settings (CoinLabels).
+        CoinLabels.attach(prefs)
         // 1.8.9: the movement chips' registry and the wallets' index, in the settings (MovementTags).
         com.kilombino.kilowallet.core.wallet.MovementTags.store = object : com.kilombino.kilowallet.core.wallet.MovementTags.Store {
             override fun get(key: String): String? = prefs.get("movetags.$key")
@@ -1619,6 +1621,17 @@ class WalletModel(private val platform: AppPlatform) {
     /** 1.8.9: what this wallet owns, for the other wallets' movement chips (MovementTags; ids only, on this phone). */
     private fun rememberOwn(kind: WalletKind, rows: List<AddressRow>, txs: List<TxConf>) {
         com.kilombino.kilowallet.core.wallet.MovementTags.OwnIndex.save(kind.name, rows.map { it.scriptHash }, txs.map { it.txid to (it.amount ?: 0L) })
+        // 1.8.13 (Kilombino TG 20427): a send whose every output stayed on the phone (WATCH → HOT…),
+        // seen here with its outputs, is noted so the background notices tell it once, as a move.
+        runCatching {
+            val src = movementSources()
+            for (t in txs) {
+                val sent = t.sent ?: continue
+                if ((t.amount ?: 0L) >= 0 || sent <= 0) continue
+                val to = OwnMoves.outgoing(com.kilombino.kilowallet.core.wallet.MovementTags.classify(t, kind.name, src), kind.name) ?: continue
+                OwnMoves.noteSend(prefs, OwnMoves.Sent(t.txid, kind.name, to, sent, t.fee))
+            }
+        }
     }
 
     /**
@@ -1730,6 +1743,8 @@ class WalletModel(private val platform: AppPlatform) {
                 put("coinjoin_enabled", typed("b", kotlinx.serialization.json.JsonPrimitive(pools.state.value.enabled)))
                 put("ios_gap_limit", typed("i", kotlinx.serialization.json.JsonPrimitive(s.gapLimit)))
                 put("ios_street_mode", typed("b", kotlinx.serialization.json.JsonPrimitive(s.streetMode)))
+                // 1.8.13: the coins' labels, under Android's key and type (a string of JSON), so either phone restores them.
+                if (CoinLabels.all.value.isNotEmpty()) put(CoinLabels.KEY, typed("s", kotlinx.serialization.json.JsonPrimitive(CoinLabels.encode(CoinLabels.all.value))))
             })
             // Lightning's birthday and channel backup, under Android's key (AppBackup "lightning").
             lightning.exportBackup()?.let { put("lightning", it) }
@@ -1752,6 +1767,8 @@ class WalletModel(private val platform: AppPlatform) {
         v("ios_gap_limit")?.content?.toIntOrNull()?.let { setGapLimit(it) }
         v("ios_street_mode")?.content?.toBooleanStrictOrNull()?.let { setStreetMode(it) }
         v("coinjoin_enabled")?.content?.toBooleanStrictOrNull()?.let { pools.setEnabled(it) }
+        // 1.8.13: the coins' labels come back with the file (Android's AppBackup restores its settings the same way).
+        v(CoinLabels.KEY)?.content?.let { CoinLabels.replaceAll(CoinLabels.decode(it)) }
         (app["lightning"] as? kotlinx.serialization.json.JsonObject)?.let { runCatching { lightning.stageRestore(it) } }
         // A restore only adds used commitments: it never brings back one this phone or the file burned.
         (app["joinblaket_commitments"] as? kotlinx.serialization.json.JsonObject)?.let { runCatching { joinBlaket.commitments.mergeFrom(it.toString()) } }

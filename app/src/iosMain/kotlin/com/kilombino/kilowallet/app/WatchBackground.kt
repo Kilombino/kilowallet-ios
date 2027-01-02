@@ -23,7 +23,13 @@ fun balanceWatchInBackground(bridge: IosBridge, done: (Boolean) -> Unit) {
             val platform = IosPlatform(bridge, null)
             Tor.electrum = platform.prefs.get("tor.electrum") == "1"
             runCatching { I18n.init(platform.prefs, phoneLanguages()); I18n.ensure(I18n.lang.value) }
-            val balance = runCatching { for (m in BalanceWatch.check(platform)) bridge.watchNotify("Kilowallet", BalanceWatch.inUnit(platform.prefs, I18n.tr(m))) }
+            val balance = runCatching {
+                for (n in BalanceWatch.check(platform)) {
+                    val body = BalanceWatch.inUnit(platform.prefs, I18n.tr(n.body))
+                    // 1.8.13: a move between the phone's wallets keeps one notification per transaction (its id).
+                    if (n.id != null) bridge.alertNotify(n.id, I18n.tr(n.title), body, true) else bridge.watchNotify(I18n.tr(n.title), body)
+                }
+            }
             // Settings → Notifications (Android 1.7.9): the price feed and the BTC server, one look each.
             val alerts = runCatching {
                 val p = platform.prefs

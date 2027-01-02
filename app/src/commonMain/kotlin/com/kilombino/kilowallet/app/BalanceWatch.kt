@@ -126,18 +126,49 @@ object BalanceWatch {
         }
     }
 
+    /** A notification: [title] and [body] in English (translated when shown); [id] replaces an earlier one with the same id. */
+    data class Notice(val body: String, val title: String = "Kilowallet", val id: String? = null)
+
+    /**
+     * 1.8.13 (Kilombino TG 20427): the moves between two wallets of this phone in one wallet's look
+     * ([OwnMoves]): [changed] the transactions of the coins at the addresses that changed, [dropped]
+     * what the wallet lost (0 when it did not). A move is one notice for both wallets, told once in the
+     * mempool and once more when it confirms; the txids it explains are returned so the plain notice
+     * of the same change stays quiet.
+     */
+    fun moves(p: Prefs, kind: String, changed: Map<String, Boolean>, dropped: Long): Pair<List<Notice>, Set<String>> {
+        val out = ArrayList<Notice>(); val explained = HashSet<String>()
+        fun tell(rec: OwnMoves.Sent, conf: Boolean) {
+            val told = OwnMoves.told(p, rec.txid)
+            if (told == null || (told == false && conf)) {
+                out += Notice(OwnMoves.text(rec.sent, rec.fee, conf), OwnMoves.title(rec.from, rec.to) + if (conf) " ✅" else "", "ownmove.${rec.txid}")
+                OwnMoves.markTold(p, rec.txid, conf)
+            }
+        }
+        for ((txid, conf) in changed) {
+            val rec = OwnMoves.sent(p, txid) ?: continue
+            if (kind != rec.from && kind !in rec.to) continue
+            tell(rec, conf); explained += txid
+        }
+        // A send with no change back (nothing of it among this wallet's coins): the noted send whose
+        // amount and fee are exactly what the wallet lost.
+        if (dropped > 0 && explained.isEmpty()) OwnMoves.pendingFrom(p, kind)
+            .firstOrNull { it.fee != null && it.sent + it.fee == dropped }?.let { rec -> tell(rec, false); explained += rec.txid }
+        return out to explained
+    }
+
     /**
      * The background check itself (blocking): every kept address list, against the wallet's server
-     * with its pinned certificate. Returns the messages to show; the kept lists are updated.
+     * with its pinned certificate. Returns the notices to show; the kept lists are updated.
      */
     @OptIn(kotlin.time.ExperimentalTime::class)
-    fun check(platform: AppPlatform): List<String> {
+    fun check(platform: AppPlatform): List<Notice> {
         val p = platform.prefs
         if (!enabled(p)) return emptyList()
         val host = p.get("server.host"); val port = p.get("server.port")?.toIntOrNull()
         val endpoint = if (host != null && port != null) NodeEndpoint(host, port, true) else NodeEndpoint.DEFAULT
         if (com.kilombino.kilowallet.core.chain.electrumViaTor(endpoint.host, Tor.electrum)) return emptyList()
-        val out = ArrayList<String>()
+        val out = ArrayList<Notice>()
         val client = ElectrumClient(endpoint, p.get("pin.${endpoint.host}:${endpoint.port}"), platform.transports)
         // The movement chips' records (MovementTags), read from the same settings as the app's.
         if (MovementTags.store == null) MovementTags.store = object : MovementTags.Store {
@@ -158,14 +189,24 @@ object BalanceWatch {
                 val gained = old.indices.filter { i -> (now[old[i].s]?.let { it.first + it.second } ?: 0) > old[i].c + old[i].u }
                     .flatMap { i -> coins.getOrNull(i).orEmpty() }
                 val newTxids = (gained.filter { it.height <= 0 }.ifEmpty { gained }).map { it.txid }.distinct()
-                out += changes(old, now,
-                    way = { sats -> sendWay(newTxids.firstOrNull(), sats, kind, sources) },
-                    fromThePhone = fromThePhone(newTxids, kind, sources),
-                ).map { if (kind == "JAM") "JoinMarket · $it" else it }
+                // 1.8.13: the coins of every address that changed (came in, or confirmed), by transaction: confirmed or not.
+                val changed = old.indices.filter { i -> now[old[i].s] != (old[i].c to old[i].u) }
+                    .flatMap { i -> coins.getOrNull(i).orEmpty() }
+                    .groupBy { it.txid }.mapValues { (_, us) -> us.all { it.height > 0 } }
+                val before = old.sumOf { it.c + it.u }; val after = now.values.sumOf { it.first + it.second }
+                val (moved, explained) = if (kind == "JAM") emptyList<Notice>() to emptySet() else moves(p, kind, changed, before - after)
+                out += moved
+                // The plain notice, unless the move told all of this change.
+                val all = (changed.keys + newTxids).toSet()
+                if (explained.isEmpty() || !explained.containsAll(all.ifEmpty { explained }))
+                    out += changes(old, now,
+                        way = { sats -> sendWay(newTxids.firstOrNull(), sats, kind, sources) },
+                        fromThePhone = fromThePhone(newTxids, kind, sources),
+                    ).map { Notice(if (kind == "JAM") "JoinMarket · $it" else it) }
                 p.put(KEY_LIST + kind, encode(old.map { Entry(it.s, now[it.s]!!.first, now[it.s]!!.second) }))
             }
             // The JoinMarket wallet's fidelity bonds: a warning 7 days before one unlocks, when it unlocks, when it stops counting.
-            out += runCatching { JamModel.bondAlerts(p, client, kotlin.time.Clock.System.now().epochSeconds) }.getOrDefault(emptyList())
+            out += runCatching { JamModel.bondAlerts(p, client, kotlin.time.Clock.System.now().epochSeconds) }.getOrDefault(emptyList()).map { Notice(it) }
         } finally { runCatching { client.close() } }
         return out
     }

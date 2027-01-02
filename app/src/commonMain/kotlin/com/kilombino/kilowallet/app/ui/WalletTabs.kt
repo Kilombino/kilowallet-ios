@@ -112,18 +112,27 @@ private fun CoinsTab(state: UiState, coins: List<SpendableUtxo>?, im: Scanner.Im
     }
     var open by remember { mutableStateOf(setOf<Pair<Int, Int>>()) }
     var shown by remember(coins) { mutableIntStateOf(PAGE) }
+    // 1.8.13: a coin's label, typed by tapping the coin (an address with one coin, or a coin of an open address).
+    val labels = coinLabels()
+    var labelling by remember { mutableStateOf<String?>(null) }
+    labelling?.let { op -> CoinLabelDialog(op, Purple) { labelling = null } }
     groups.take(shown).forEach { g ->
         val key = g[0].chainIndex to g[0].index
         val row = rowOf[key]
         val total = g.sumOf { it.value }
         val lo = g.minOf { confs(it.height, state.height) }; val hi = g.maxOf { confs(it.height, state.height) }
-        Row(Modifier.itemCard { if (g.size > 1) open = if (key in open) open - key else open + key }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.itemCard { if (g.size > 1) open = if (key in open) open - key else open + key else labelling = "${g[0].txid}:${g[0].vout}" },
+            verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 androidx.compose.material3.Text(row?.address?.let { shortAddress(it) } ?: "m/${key.first}/${key.second}",
                     style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = TextMain)
                 Text("${row?.path ?: ""}  ·  ${branchName(key.first)}", style = MaterialTheme.typography.bodySmall, color = TextFaint)
                 if (g.size > 1) Text((if (key in open) "▾ " else "▸ ") + "${g.size} coins", style = MaterialTheme.typography.bodySmall, color = Purple)
                 g.firstNotNullOfOrNull { im?.of(it) }?.let { Text(immatureLine(im!!, it), style = MaterialTheme.typography.bodySmall, color = Warn) }
+                // 1.8.13: the labels of its coins, together.
+                g.mapNotNull { labels["${it.txid}:${it.vout}"] }.distinct().takeIf { it.isNotEmpty() }?.let {
+                    androidx.compose.material3.Text("🏷 " + it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = LabelColor, maxLines = 2)
+                }
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -134,9 +143,12 @@ private fun CoinsTab(state: UiState, coins: List<SpendableUtxo>?, im: Scanner.Im
             }
         }
         if (key in open) g.forEach { u ->
-            Row(Modifier.padding(start = 16.dp).itemCard(), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Text("${u.txid.take(8)}…:${u.vout}", style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace, color = TextSoft, modifier = Modifier.weight(1f))
+            Row(Modifier.padding(start = 16.dp).itemCard { labelling = "${u.txid}:${u.vout}" }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    androidx.compose.material3.Text("${u.txid.take(8)}…:${u.vout}", style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace, color = TextSoft)
+                    CoinLabelLine("${u.txid}:${u.vout}", labels)
+                }
                 Column(horizontalAlignment = Alignment.End) {
                     androidx.compose.material3.Text(if (state.hidden) MASK else formatSats(u.value) + " sats", style = MaterialTheme.typography.bodySmall, color = TextMain)
                     Text(confText(confs(u.height, state.height)), style = MaterialTheme.typography.bodySmall, color = TextSoft)

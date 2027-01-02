@@ -163,6 +163,11 @@ class I18nTest {
         "movetags.12",
         // 1.8.10: LND's labels of the node's on-chain movements the FUND list matches, and Kilombino's node by name.
         "openchannel", "closechannel", "external-close", "sweep", "Kilombino (12 345…)",
+        // 1.8.13: coin labels' keys and BIP-329's JSON pieces, the moves' preference keys and notice ids, the bridge's
+        // sound, a keysend (the same word everywhere), and lines the same in Spanish ("Bitcoin · 12 345 sats", "WATCH → HOT").
+        "coin_labels", "txid:vout", "^[0-9a-fA-F]{64}:\\\\d{1,6}$", "{\"type\":\"output\",\"ref\":", ",\"label\":", ",\"origin\":", "output", "ref",
+        "kilowallet-labels.jsonl", "🏷 label", "own_moves.sent", "own_moves.told", "ownmove.12 345", "files/pay_bridge.wav", "keysend",
+        "Bitcoin · 12 345 sats", "WATCH → HOT",
         // 1.8.11: ROBLO's "has the client drawn?" question to the page and its answer, never shown.
         com.kilombino.kilowallet.app.RobloReadyWatch.READY_BODY, "app", "true",
         // 1.8.1: the keys of SpendGuard (one spend of each kind at a time), never shown.

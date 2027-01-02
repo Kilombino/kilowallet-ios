@@ -145,10 +145,14 @@ fun JamScreen(model: WalletModel, state: UiState, platform: AppPlatform) {
                     val coins = look.coins.filter { it.jar == jar && !it.bond }
                     if (coins.isEmpty()) Text("No coins in this jar.", style = MaterialTheme.typography.bodySmall, color = TextFaint)
                     coins.forEach { c ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 1.8.13: tap a coin for its label.
+                        var labelling by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                        if (labelling) CoinLabelDialog("${c.txid}:${c.vout}", accent) { labelling = false }
+                        Row(Modifier.clickable { labelling = true }, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(hide("${formatSats(c.value)} sats"), style = MaterialTheme.typography.bodyMedium, color = TextMain)
                                 Text("${shortAddress(c.address)}  ·  ${c.path}", style = MaterialTheme.typography.bodySmall, color = TextFaint)
+                                CoinLabelLine("${c.txid}:${c.vout}")
                             }
                             Text(if (c.pending) "in mempool · 0 conf" else "${c.confirmations} conf",
                                 style = MaterialTheme.typography.bodySmall, color = if (c.pending) Warn else TextSoft)
